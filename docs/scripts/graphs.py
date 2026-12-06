@@ -52,6 +52,8 @@ MIN_MINUTES = 5
 SETTLE_S = 60  # health/mod.rs SETTLE
 END_TRIM = 5  # readings before the last at the usual rate
 LOADING_HOLD = 3
+SILENT_READINGS = 3
+RECONNECT_HOLD = 10
 STALL_MS = 100
 # A match whose meter saw less than this share of the game's received
 # packets in play is left out: its gaps are the meter's, not the network's
@@ -152,17 +154,22 @@ class Match:
         sent = statistics.median([self.sent[i] for i in play]) if play else 0
         self.state = set()  # readings of the game's state arriving
         loading = set()
+        unanswered = 0
         for i in range(n):
+            unanswered = unanswered + 1 if self.sent[i] > 0 and self.updates[i] == 0 else 0
             if self.t[i] < SETTLE_S:
                 continue
             p50 = self.p50[i] or 0
             state = self.updates[i] > self.rate and 0 < p50 * 2 < self.interval
             quiet = self.sent[i] * 4 < sent
             big_tcp = self.tcp_rx[i] >= 1_000_000 and not self.usual(i)
+            lost = unanswered >= SILENT_READINGS
             if state:
                 self.state.add(i)
                 loading.add(i - 1)
-            if state or quiet or big_tcp:
+            if lost:
+                loading.update(range(i, i + RECONNECT_HOLD + 1))
+            elif state or quiet or big_tcp:
                 loading.update(range(i, i + LOADING_HOLD + 1))
         self.loading = loading
         usual = [i for i in play if i not in loading and self.usual(i)]
