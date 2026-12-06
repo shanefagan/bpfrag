@@ -64,7 +64,10 @@ Limits to keep in mind:
   sends more updates than usual at under half the usual interval (the
   game's state arriving as a game starts, usually in the first minute but
   once 100 s in), with the second before it; from 0.18.1 also in play's
-  first ten seconds, judged on the usual rate of the first minute. Don't
+  first ten seconds, judged on the usual rate of the first minute. A
+  reconnect after losing the server (`nothing from the server for N s`,
+  three seconds or more) leaves out the handshake and state transfer as
+  traffic comes back (ten seconds from 0.18.5; three from 0.12.6). Don't
   compare gap figures
   across 0.10.0, 0.11.0 or 0.12.0.
 - **Pauses count as play.** A paused Deadlock match keeps its full 64

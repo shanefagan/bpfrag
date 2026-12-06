@@ -456,6 +456,12 @@ const LOADING_HOLD: u32 = 3;
 /// Readings in a row of the game sending with nothing coming back that
 /// mean its server is gone (as in silence.rs).
 const SILENT_READINGS: u32 = 3;
+/// Readings a reconnect after a lost server lasts at least once packets
+/// come back: a few seconds of small handshake packets at the usual rate
+/// can precede the game's state (Deadlock, 2026-12-06 19:54: 20 s silent,
+/// three seconds of handshake on the new relay, then 1 s quiet and 143 KB
+/// of state in the fifth second).
+const RECONNECT_HOLD: u32 = 10;
 const LOADING_MAX: u32 = 60;
 /// Readings kept for judging a long quiet stretch the meter reports.
 const RECENT: usize = 8;
@@ -746,7 +752,8 @@ impl Play {
                 .is_some_and(|d| d.saturating_mul(QUIET_SENDING) < median(&self.sent).unwrap_or(0));
         let big_tcp = tcp.is_some_and(|d| d >= LOADING_BYTES) && !(learned && usual_now);
         let state = gaps.as_ref().is_some_and(|d| self.state_arriving(d));
-        let burst = quiet || big_tcp || state || self.unanswered >= SILENT_READINGS;
+        let lost = self.unanswered >= SILENT_READINGS;
+        let burst = quiet || big_tcp || state || lost;
         if state {
             // the quiet before the state often ends in the reading before
             if let Some(last) = self.readings.last_mut() {
@@ -757,7 +764,8 @@ impl Play {
             }
         }
         if burst {
-            self.loading_left = LOADING_HOLD + 1;
+            let hold = if lost { RECONNECT_HOLD } else { LOADING_HOLD };
+            self.loading_left = self.loading_left.max(hold + 1);
             self.loading_max = LOADING_MAX + 1;
         }
         // Loading lasts its minimum, then until two readings in a row at
@@ -1547,6 +1555,26 @@ mod tests {
         port.stall(&mut p, 310);
         for _ in 0..30 {
             port.second(&mut p, 90, 11, 1);
+        }
+        let g = port.silent(&mut p).unwrap();
+        assert_eq!(g.stalls, 0, "{g:?}");
+        assert!(g.max_gap_ns < 100_000_000, "{g:?}");
+
+        // 2026-12-06 19:54: 20 s silent, then three seconds of handshake
+        // at the usual rate on the new relay before a 1019 ms pause and
+        // 143 KB of state mixed with normal updates (median gap still 16 ms)
+        let mut port = Port::new();
+        let mut p = playing(&mut port);
+        for _ in 0..20 {
+            port.unanswered(&mut p);
+        }
+        port.second(&mut p, 50, 4, 2);
+        port.after_quiet(&mut p, 188, 48, 15, 1);
+        port.second(&mut p, 64, 15, 1);
+        port.second(&mut p, 1, 16, 2);
+        port.after_quiet(&mut p, 1019, 75, 15, 2);
+        for _ in 0..30 {
+            port.second(&mut p, 64, 15, 1);
         }
         let g = port.silent(&mut p).unwrap();
         assert_eq!(g.stalls, 0, "{g:?}");
