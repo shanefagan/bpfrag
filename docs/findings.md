@@ -31,24 +31,24 @@ timelines by `docs/scripts/graphs.py` (2026-11-11 to -14, 25 matches).
   19 Deadlock matches (2026-11-04 to -10). What made matches differ was
   the relay they were on. Both taken out of the profiles in 0.16.0.
 - **Socket buffers:** the game's own sockets never dropped a packet in
-  play, with or without bigger buffers (18 matches, 2026-11-02 to -18).
-  The one time they did, 4 packets with the kernel's default buffers,
-  Trackmania was closing: it stopped reading its socket for two seconds
-  while the server kept sending. The machine-wide count (about one drop a
-  second) belongs to something else and didn't change either way.
-- **Writeback:** no difference in the gaps over 24 Deadlock matches (13
-  on, 11 off, 2026-11-11 to -13). It was a real comparison: CachyOS now
-  ships `vm.dirty_ratio` 10 and background 3 (it used to ship 256 and
+  play, with or without bigger buffers (26 matches, 2026-11-02 to
+  2026-12-05). The one time they did, 4 packets with the kernel's default
+  buffers, Trackmania was closing: it stopped reading its socket for two
+  seconds while the server kept sending. The machine-wide count (about one
+  drop a second) belongs to something else and didn't change either way.
+- **Writeback:** no difference in the gaps over 31 Deadlock matches (15
+  on, 16 off, 2026-11-11 to 2026-12-05). It was a real comparison: CachyOS
+  now ships `vm.dirty_ratio` 10 and background 3 (it used to ship 256 and
   64 MiB, bpfrag's values), so bpfrag tightened it in the "on" matches.
   Nothing large was being written, and packet gaps aren't where writeback
   would show: frame times during a big download are
   ([experiment 14](experiments.md#14-writeback-during-a-big-download)).
 - **DSCP, bulk demotion, Wi-Fi power save:** not measured yet. On a
   wired line with no queue (as here), there's nothing for them to do. A
-  day of bulk-demotion matches (2026-11-14) had nothing to demote; on
-  2026-11-17 four matches had a browser moving 30–221 MB (3 demoted, 1
-  not), with no difference, as expected with no queue that reads the
-  mark.
+  day of bulk-demotion matches (2026-11-14) had nothing to demote; across
+  seven matches on 2026-11-17 and 2026-12-06 a browser moved 30–221 MB (4
+  demoted, 3 not), with no difference beyond the relay, as expected with
+  no queue that reads the mark.
 - **How much matches differ:** in 17 matches where nothing was expected
   to differ (writeback with nothing writing much, bulk with nothing to
   demote), no comparison came closer than p 0.4, and jitter ranged from
@@ -168,6 +168,25 @@ Newest first. Versions matter: the gap figures changed meaning in 0.10.0
 (play only), 0.11.0 (gaps between updates, at the usual rate) and 0.12.0
 (loading left out).
 
+- **2026-12-03 to -06** (0.18.3 and 0.18.4, Deadlock, wired): 22 matches
+  of 10–29 minutes, all clean in play: 99% 17–18 ms (22 ms in one match on
+  a jittery relay, 1.28 ms jitter), longest 40–63 ms without a relay
+  change (those 40–48 ms gaps fall in the 32-a-second stretches while dead,
+  when the death replay ends; in live 64-tick play the longest was 35 ms)
+  and 78–97 ms in the seven matches whose relay changed mid-game, no
+  stalls in play. Three times the game's state arrived just past the first
+  minute (60, 65 and 69 s in, after 491–603 ms quiet) and was left out as
+  0.18.1 intended; in the 19:18 match on 6 December, 0.18.4's timeline fix
+  kept the 97 ms relay-move gap on the new port in its row. Socket buffers
+  3 on / 5 off: 0 game socket drops in all eight. Writeback 2 on / 5 off:
+  no difference. Bulk 4 on / 3 off: four had nothing to demote, and three
+  had a browser moving 41–67 MB (1 demoted, 2 not), differing only with
+  the relay. The 19:54 match on 6 December lost its server for 20 s, went
+  to its menu and came back through a new relay: three seconds of small
+  handshake packets at the usual rate ended 0.12.6's 3 s loading hold just
+  before a 1019 ms pause and 143 KB of game state in the fifth second
+  (mixed with play updates, so its median gap stayed 16 ms), leaving 1
+  stall in the health line (45 ms longest, 0 stalls outside it).
 - **2026-11-22** (0.18.1, Deadlock): the four matches from 14:02 to
   15:06 (one game session, 10–20 minutes each) went out over Wi-Fi with
   the wire plugged in, and their gap figures are wrong: left out. At boot
@@ -293,6 +312,19 @@ Newest first. Versions matter: the gap figures changed meaning in 0.10.0
 
 ## Bugs found and what they taught
 
+- **0.18.4: reconnecting after losing the server ended its loading hold
+  before the game's state arrived.** 0.12.6 held loading for three seconds
+  after a lost server, then ended it on two seconds at the usual rate. On
+  2026-12-06 Deadlock came back from a 20 s silence with three seconds of
+  small handshake packets at the usual rate, then paused 1019 ms before
+  143 KB of state arrived in the fifth second (sharing the second with
+  play updates, so its median gap stayed 16 ms). Reconnects now hold for
+  ten seconds, and `graphs.py` applies the same rule.
+- **0.18.3: timeline rows took the match's ports by packets rather than
+  updates.** On 2026-11-27 a Deadlock relay move cost a 99 ms gap on the
+  new local port while the old one still had more than ten times as many
+  packets that second; the health meter counted it (over a tenth of the
+  updates) and the row left it out. Fixed in 0.18.4.
 - **0.18.1: the meter listened only where the game's packets could
   leave.** With wired and Wi-Fi on one network, each card answers ARP for
   the other's address, so a server's packets can come in on the link the
