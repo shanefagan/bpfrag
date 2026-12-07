@@ -1,3 +1,9 @@
+bpfrag (0.18.5-1) unstable; urgency=medium
+
+  * A brief UDP burst that stops as watching begins no longer starts a match, loopback traffic during a short menu visit mid-match no longer raises the tier, and reconnecting after a lost server holds loading through its state transfer.
+
+ -- Shane Fagan <shane@performativenonsense.com>  Mon, 07 Dec 2026 12:07:51 +0000
+
 bpfrag (0.18.4-1) unstable; urgency=medium
 
   * Dependencies: anyhow 1.0.105, clap 4.6.10, ctrlc 3.5.3, toml 1.2.3.

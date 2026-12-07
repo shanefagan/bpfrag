@@ -10,7 +10,7 @@
 %global _lto_cflags %{nil}
 
 Name:           bpfrag
-Version:        0.18.4
+Version:        0.18.5
 Release:        1%{?dist}
 Summary:        eBPF network tuning for competitive gaming that undoes itself
 
@@ -117,6 +117,9 @@ fi
 %config(noreplace) %{_sysconfdir}/default/bpfrag
 
 %changelog
+* Mon Dec 07 2026 Shane Fagan <shane@performativenonsense.com> - 0.18.5-1
+- A brief UDP burst that stops as watching begins no longer starts a match, loopback traffic during a short menu visit mid-match no longer raises the tier, and reconnecting after a lost server holds loading through its state transfer.
+
 * Fri Nov 27 2026 Shane Fagan <shane@performativenonsense.com> - 0.18.4-1
 - Dependencies: anyhow 1.0.105, clap 4.6.10, ctrlc 3.5.3, toml 1.2.3.
 
