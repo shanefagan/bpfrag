@@ -753,6 +753,39 @@ fn the_menu_at_the_end_doesnt_change_the_tier() {
 }
 
 #[test]
+fn a_short_visit_to_the_menu_mid_match_doesnt_raise_the_tier() {
+    // Deadlock, 2026-12-06 20:35 and 23:29: a 64-tick match lost its
+    // server and went to its loopback menu (120–165 a second each way)
+    // for three seconds — under the 6 s that end a match — twice while
+    // reconnecting, with four seconds of handshake on the new relay
+    // between them. The loopback windows stayed in the eight-window
+    // history and moved the match to INTENSE once outside traffic resumed.
+    let mut sim = Sim::with_paths(&[7]);
+    sim.arrivals = outside(64.0);
+    let a = sim.run(12, &[(7, 64, 120, 300)]);
+    assert_eq!(starts(&a)[0].tier, Tier::Competitive, "{a:?}");
+    sim.arrivals = local(145.0);
+    let mut a = sim.run(3, &[(7, 145, 145, 220)]);
+    for &(tx, rx) in &[(41, 26), (45, 22), (95, 127), (59, 34)] {
+        sim.arrivals = outside(rx as f64);
+        a.extend(sim.run(1, &[(7, tx, rx, 500)]));
+    }
+    sim.arrivals = outside(0.0);
+    a.extend(sim.run(1, &[(7, 7, 7, 150)]));
+    sim.arrivals = local(140.0);
+    a.extend(sim.run(3, &[(7, 140, 140, 220)]));
+    sim.arrivals = outside(23.0);
+    a.extend(sim.run(1, &[(7, 29, 23, 300)]));
+    sim.arrivals = outside(126.0);
+    a.extend(sim.run(1, &[(7, 93, 126, 900)]));
+    sim.arrivals = outside(130.0);
+    a.extend(sim.run(20, &[(7, 64, 130, 300)]));
+    assert!(!has(&a, |x| matches!(x, Action::End { .. })), "{a:?}");
+    assert!(!has(&a, |x| matches!(x, Action::Retier { .. })), "{a:?}");
+    assert_eq!(sim.det.session().unwrap().tier, Tier::Competitive);
+}
+
+#[test]
 fn relay_pings_while_the_menu_runs_arent_a_match() {
     // the game starting: its menu over loopback, and for a few seconds
     // pings to a few relays from outside

@@ -43,6 +43,9 @@ pub struct Window {
     /// Of those, received from peers other than the game's server (and
     /// as many sent back): relay pings. Known only during a match.
     pub others_pps: f64,
+    /// Of those, sent to and received from this machine (loopback): a
+    /// game's own menu server. Known while the meter is watching.
+    pub local_pps: f64,
     /// The game's own TCP received, bytes a second.
     pub tcp_rx_bps: f64,
 }
@@ -98,8 +101,16 @@ impl Track {
 
     /// Take the next reading of the counters: the rates since the last one
     /// become a window. `others_pps` is what of it went to and came from
-    /// peers other than the game's server.
-    pub(super) fn advance(&mut self, s: &Sample, dt: f64, others_pps: f64, keep: usize) {
+    /// peers other than the game's server, `local_pps` what stayed on
+    /// loopback.
+    pub(super) fn advance(
+        &mut self,
+        s: &Sample,
+        dt: f64,
+        others_pps: f64,
+        local_pps: f64,
+        keep: usize,
+    ) {
         let prev = self.prev;
         let dtx = s.tx_pkts - prev.tx_pkts;
         let drx = s.rx_pkts - prev.rx_pkts;
@@ -120,6 +131,7 @@ impl Track {
                     0.0
                 },
                 others_pps,
+                local_pps,
                 tcp_rx_bps: s.tcp_rx_bytes.saturating_sub(prev.tcp_rx_bytes) as f64 / dt,
             },
             keep,
@@ -197,15 +209,17 @@ impl Track {
     /// sometimes pings a handful of relays for half a minute, 20 more
     /// packets a second each way, longer than the median can ride out
     /// (two 64-tick matches went INTENSE that way, 2026-11-04 and -06).
+    /// So is loopback traffic: a brief visit to Deadlock's menu mid-match
+    /// (3–4 s at 128+128 pkt/s while reconnecting, under the 6 s that end
+    /// a match) otherwise stays in the history and moves a 64-tick match
+    /// to INTENSE once outside traffic resumes (2026-12-06 20:35, 23:29).
     pub(super) fn tick_rate(&self) -> f64 {
         let mut v: Vec<f64> = self
             .hist
             .iter()
             .map(|w| {
-                tick_pps((
-                    (w.tx_pps - w.others_pps).max(0.0),
-                    (w.rx_pps - w.others_pps).max(0.0),
-                ))
+                let aside = w.others_pps + w.local_pps;
+                tick_pps(((w.tx_pps - aside).max(0.0), (w.rx_pps - aside).max(0.0)))
             })
             .collect();
         if v.is_empty() {

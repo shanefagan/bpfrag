@@ -444,7 +444,9 @@ impl Detector {
         procs: &mut dyn ProcessLookup,
     ) -> Vec<Action> {
         let dt = dt.max(0.001);
+        let mut local_pps = 0.0;
         if let Some(mut p) = self.pending_paths.take() {
+            local_pps = p.local_pps;
             // During a match, what arrives from peers other than its server
             // (a relay the game left, still pinging it) isn't the match:
             // judged as outside traffic, it held a match open on the end
@@ -457,7 +459,7 @@ impl Detector {
                 self.paths.pop_front();
             }
         }
-        self.update_tracks(now, dt, samples);
+        self.update_tracks(now, dt, local_pps, samples);
         let mut actions = self.advance_session(now, dt, procs);
         actions.extend(self.advance_watch(now, dt, procs));
         let candidates = self.candidates(now, dt);
@@ -475,8 +477,9 @@ impl Detector {
 
     /// Step 1 of a tick: every process's history gets this window, and
     /// processes that have gone are forgotten.
-    fn update_tracks(&mut self, now: f64, dt: f64, samples: &[Sample]) {
+    fn update_tracks(&mut self, now: f64, dt: f64, local_pps: f64, samples: &[Sample]) {
         let hist_len = self.cfg.history;
+        let current = self.current_tgid();
         let mut seen = std::collections::HashSet::new();
         for s in samples {
             seen.insert(s.tgid);
@@ -495,19 +498,24 @@ impl Detector {
                 continue;
             }
             // Packets to and from peers other than the server are only
-            // known for the game of the match.
+            // known for the game of the match; loopback packets are known
+            // for whichever game the meter is watching.
             let others_pps = if self.session.as_ref().is_some_and(|x| x.info.tgid == s.tgid) {
                 std::mem::take(&mut self.pending_others)
             } else {
                 0.0
             };
-            t.advance(s, dt, others_pps, hist_len);
+            let local = if current == Some(s.tgid) {
+                local_pps
+            } else {
+                0.0
+            };
+            t.advance(s, dt, others_pps, local, hist_len);
         }
         // The BPF exit hook deletes a process's map entry, so a track that
         // vanished belongs to a process that exited. Forget it at once, so a
         // later process reusing the pid starts from scratch. The session's
         // own process is kept: the session logic decides when it is over.
-        let current = self.current_tgid();
         let gone: Vec<u32> = self
             .tracks
             .keys()
@@ -926,8 +934,11 @@ impl Detector {
             return None;
         }
         // The game's traffic isn't arriving from outside right now (back in
-        // its menu, say): what it sends itself says nothing about the match.
+        // its menu, say): what it sends itself says nothing about the match,
+        // and any run of windows toward a higher tier is broken.
         if sess.saw_outside && !seen {
+            sess.candidate = sess.info.tier;
+            sess.confidence = 0;
             return None;
         }
 
