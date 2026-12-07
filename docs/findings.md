@@ -312,14 +312,30 @@ Newest first. Versions matter: the gap figures changed meaning in 0.10.0
 
 ## Bugs found and what they taught
 
+- **0.18.4: brief visits to a loopback menu mid-match raised the tier.**
+  On 2026-12-06 two 64-tick Deadlock matches visited the game's loopback
+  menu (120–165 packets a second each way) for three seconds at a time
+  while reconnecting — under the 6 s that end a match. Retiering waited
+  while nothing arrived from outside, but those loopback windows stayed
+  in the eight-window history and moved the match to INTENSE once outside
+  traffic returned. Fixed in 0.18.5 by leaving loopback packets out of
+  `tick_rate`, alongside traffic with other peers.
+- **0.18.4: a brief UDP burst that stopped as watching began started a
+  match.** When a process sent three seconds of small UDP packets and
+  stopped at once (RimWorld on 2026-12-06), the arrival meter saw nothing
+  for the next two windows while the five-window median still held the
+  burst, tripping the unseen-interface fallback and starting a 15 s match
+  at 0 pkt/s. Fixed in 0.18.5: the fallback requires traffic to keep
+  looking like netcode while the meter checks.
 - **0.18.4: reconnecting after losing the server ended its loading hold
   before the game's state arrived.** 0.12.6 held loading for three seconds
   after a lost server, then ended it on two seconds at the usual rate. On
   2026-12-06 Deadlock came back from a 20 s silence with three seconds of
   small handshake packets at the usual rate, then paused 1019 ms before
   143 KB of state arrived in the fifth second (sharing the second with
-  play updates, so its median gap stayed 16 ms). Reconnects now hold for
-  ten seconds, and `graphs.py` applies the same rule.
+  play updates, so its median gap stayed 16 ms). Fixed in 0.18.5:
+  reconnects hold for ten seconds (confirmed later that night on a second
+  20 s disconnect), and `graphs.py` applies the same rule.
 - **0.18.3: timeline rows took the match's ports by packets rather than
   updates.** On 2026-11-27 a Deadlock relay move cost a 99 ms gap on the
   new local port while the old one still had more than ten times as many
