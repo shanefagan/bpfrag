@@ -802,6 +802,29 @@ fn a_game_the_meter_cant_see_still_starts() {
 }
 
 #[test]
+fn a_burst_that_stops_as_watching_starts_isnt_a_match() {
+    // RimWorld, 2026-12-06 21:46: three seconds of small UDP packets
+    // started a watch, and the traffic stopped at once. With nothing
+    // arriving anywhere, the meter reported Unknown for two windows while
+    // the five-window median still held the burst, starting a 15 s match
+    // at 0 pkt/s.
+    let mut sim = Sim::with_paths(&[7]);
+    let a = sim.run(4, &[(7, 20, 20, 120)]);
+    assert!(
+        has(&a, |x| matches!(x, Action::Watch { tgid: 7, .. })),
+        "{a:?}"
+    );
+    assert!(starts(&a).is_empty(), "{a:?}");
+    let a = sim.run(25, &[(7, 0, 0, 0)]);
+    assert!(starts(&a).is_empty(), "{a:?}");
+    assert!(
+        has(&a, |x| matches!(x, Action::Unwatch { tgid: 7 })),
+        "{a:?}"
+    );
+    assert!(sim.det.watched().is_none());
+}
+
+#[test]
 fn a_watched_game_that_exits_or_goes_quiet_is_let_go() {
     let mut sim = Sim::with_paths(&[7]);
     sim.arrivals = local(128.0);

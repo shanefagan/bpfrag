@@ -740,8 +740,14 @@ impl Detector {
                     }];
                 }
                 Where::Local => false,
-                // traffic the meter can't see at all: the old rule
-                Where::Unknown => w.windows >= UNSEEN_WINDOWS,
+                // traffic the meter can't see at all (still flowing, not a
+                // burst that stopped as watching began: RimWorld, 2026-12-06
+                // 21:46, 0 pkt/s in every row after a 3 s burst): the old rule
+                Where::Unknown => {
+                    w.windows >= UNSEEN_WINDOWS
+                        && t.recent_min(UNSEEN_WINDOWS as usize) >= self.cfg.min_pps as f64
+                        && t.looks_like_netcode(&self.cfg)
+                }
                 // some from outside, but less than over loopback
                 Where::Outside => false,
             }
