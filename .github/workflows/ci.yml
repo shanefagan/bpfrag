@@ -156,7 +156,7 @@ jobs:
   release:
     # A vX.Y.Z tag publishes everything the jobs above built.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, msrv, deb, rpm]
+    needs: [supply-chain, test, msrv, deb, rpm]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
