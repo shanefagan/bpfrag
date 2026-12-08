@@ -10,7 +10,7 @@
 %global _lto_cflags %{nil}
 
 Name:           bpfrag
-Version:        0.18.6
+Version:        0.19.0
 Release:        1%{?dist}
 Summary:        eBPF network tuning for competitive gaming that undoes itself
 
@@ -117,6 +117,9 @@ fi
 %config(noreplace) %{_sysconfdir}/default/bpfrag
 
 %changelog
+* Tue Dec 08 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.0-1
+- Bulk demotion is on by default, TCP game matches set net.ipv4.tcp_thin_linear_timeouts = 1, and ctrlc is updated to 3.5.4.
+
 * Mon Dec 07 2026 Shane Fagan <shane@performativenonsense.com> - 0.18.6-1
 - Dependencies: serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650), pin-project-lite 0.2.19.
 

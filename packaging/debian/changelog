@@ -1,3 +1,9 @@
+bpfrag (0.19.0-1) unstable; urgency=medium
+
+  * Bulk demotion is on by default, TCP game matches set net.ipv4.tcp_thin_linear_timeouts = 1, and ctrlc is updated to 3.5.4.
+
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 08 Dec 2026 12:56:09 +0000
+
 bpfrag (0.18.6-1) unstable; urgency=medium
 
   * Dependencies: serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650), pin-project-lite 0.2.19.
