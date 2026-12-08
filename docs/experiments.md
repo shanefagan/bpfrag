@@ -289,9 +289,9 @@ rare.
 (machine-wide, so quiet the rest of the machine), or `ss -ti` on the
 game's connection (`retrans:` and `backoff:`). If they do, compare
 sessions with the sysctl set by hand, reading the game's own latency
-display. TCP games are tuned at the competitive tier since 0.17 (entry
-20), so the sysctl can also go in that tier's profile and be tested with
-`setting = "sysctl:net.ipv4.tcp_thin_linear_timeouts"`.
+display. On by default for TCP matches (set `tcp_thin_linear_timeouts = false`
+under `[tier.all]` to leave it off), so it runs directly as `[experiment]
+setting = "tcp_thin_linear_timeouts"` (and is in the Wi-Fi pool).
 
 **Read it:** retransmission timeouts per hour of play; with the setting
 on, whether the longest freezes get shorter.

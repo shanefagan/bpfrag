@@ -472,7 +472,7 @@ impl<'a> Tuner<'a> {
     /// DSCP marker. Also used to re-apply after a tier or path change;
     /// `Knobs::apply` reverts whatever the new profile no longer wants.
     fn apply_tier(&mut self, s: &SessionInfo) {
-        let profile = self.profile_now(s.tier);
+        let profile = self.profile_now(s.tier, s.transport);
         let (marker, ifaces) = self.targets_for(s, &profile);
         self.applied_paths = Paths::new(&marker, &ifaces);
         self.last_path_check = Instant::now();
@@ -670,10 +670,13 @@ impl<'a> Tuner<'a> {
                 self.health.update(&ports, reading, Default::default());
                 // The arm as the log and the timeline give it: with a note
                 // when the setting had nothing to do in this match.
-                let no_effect = self
-                    .arm
-                    .as_ref()
-                    .and_then(|a| a.no_effect(self.arm_in_place, !self.bulk.moved().is_empty()));
+                let no_effect = self.arm.as_ref().and_then(|a| {
+                    a.no_effect(
+                        self.arm_in_place,
+                        !self.bulk.moved().is_empty(),
+                        session.transport == Transport::Tcp,
+                    )
+                });
                 let arm_noted = self.arm.as_ref().map(|a| a.label_with(no_effect));
                 if let (Some(why), Some(t)) = (no_effect, self.timeline.as_mut()) {
                     t.event(format!("experiment had no effect ({why})"));
@@ -883,7 +886,7 @@ impl<'a> Tuner<'a> {
             .collect();
         self.arrivals.update(&came_in, self.last_path_check);
         self.tell_if_arriving_elsewhere(&s.name);
-        let profile = self.profile_now(s.tier);
+        let profile = self.profile_now(s.tier, s.transport);
         let (marker, knobs) = self.targets_for(&s, &profile);
         self.health
             .watch(if knobs.is_empty() { &marker } else { &knobs });
@@ -953,12 +956,8 @@ impl<'a> Tuner<'a> {
 
     /// The profile this match uses for `tier`: the configured one, minus
     /// whatever this match's experiment arm switches off.
-    fn profile_now(&self, tier: Tier) -> Profile {
-        let mut p = self.cfg.profile(tier).clone();
-        if let Some(a) = &self.arm {
-            a.apply(&mut p);
-        }
-        p
+    fn profile_now(&self, tier: Tier, transport: Transport) -> Profile {
+        effective_profile(self.cfg.profile(tier), transport, self.arm.as_ref())
     }
 
     /// Like `targets()`, but with no interfaces for per-interface settings
@@ -1174,6 +1173,7 @@ impl<'a> Tuner<'a> {
                     &names,
                     &self.cfg.profiles,
                     self.cfg.bulk.enabled,
+                    self.cfg.detect.tcp == TcpMode::Tune,
                     |s| self.would_change(s),
                 );
                 let pool = match (&e.pool, link) {
@@ -1279,6 +1279,18 @@ impl<'a> Tuner<'a> {
                     && !net::is_wireless(&i.name)
                     && net::ethtool::get_coalesce(&i.name).is_ok()
             }),
+            Setting::TcpThinLinearTimeouts => {
+                if skip.contains("net.ipv4.tcp_thin_linear_timeouts") {
+                    return false;
+                }
+                let Some(cur) = sysctl_path("net.ipv4.tcp_thin_linear_timeouts")
+                    .and_then(|p| read_trim(p).ok())
+                else {
+                    return false;
+                };
+                let cur = norm_ws(&cur);
+                target_for("1", &cur).is_some_and(|t| t != cur)
+            }
             Setting::Dscp | Setting::Bulk | Setting::All => true,
         }
     }
@@ -1855,6 +1867,29 @@ fn log_observed(proto: Proto, events: &[ObsEvent]) {
     }
 }
 
+/// The profile one match uses: the tier's configured settings,
+/// `net.ipv4.tcp_thin_linear_timeouts = 1` when it's a TCP match, and
+/// minus whatever an experiment arm switches off.
+fn effective_profile(
+    base: &Profile,
+    transport: Transport,
+    arm: Option<&experiment::Arm>,
+) -> Profile {
+    let mut p = base.clone();
+    if transport != Transport::Tcp {
+        p.tcp_thin_linear_timeouts = false;
+    }
+    if let Some(a) = arm {
+        a.apply(&mut p);
+    }
+    if p.tcp_thin_linear_timeouts {
+        p.sysctl
+            .entry("net.ipv4.tcp_thin_linear_timeouts".into())
+            .or_insert_with(|| "1".into());
+    }
+    p
+}
+
 /// No setting at all: what an experiment's "all off" arm leaves.
 fn profile_is_empty(p: &Profile) -> bool {
     p.sysctl.is_empty()
@@ -1862,6 +1897,7 @@ fn profile_is_empty(p: &Profile) -> bool {
         && p.coalesce_usecs.is_none()
         && !p.wifi_powersave_off
         && p.writeback.is_none()
+        && !p.tcp_thin_linear_timeouts
 }
 
 /// Tier names on the bus are lower case, like Waybar's `class`.
@@ -1938,5 +1974,33 @@ mod tests {
             Setting::Dscp.strip(&mut one);
             assert!(!profile_is_empty(&one));
         }
+    }
+
+    #[test]
+    fn tcp_thin_linear_timeouts_only_applies_to_tcp_matches() {
+        let base = &builtin_profiles()[1];
+        let udp = effective_profile(base, Transport::Udp, None);
+        assert!(!udp.tcp_thin_linear_timeouts);
+        assert!(!udp.sysctl.contains_key("net.ipv4.tcp_thin_linear_timeouts"));
+
+        let tcp = effective_profile(base, Transport::Tcp, None);
+        assert_eq!(
+            tcp.sysctl
+                .get("net.ipv4.tcp_thin_linear_timeouts")
+                .map(String::as_str),
+            Some("1")
+        );
+
+        let off = experiment::Arm {
+            name: "tcp_thin_linear_timeouts".into(),
+            setting: Setting::TcpThinLinearTimeouts,
+            on: false,
+        };
+        let stripped = effective_profile(base, Transport::Tcp, Some(&off));
+        assert!(
+            !stripped
+                .sysctl
+                .contains_key("net.ipv4.tcp_thin_linear_timeouts")
+        );
     }
 }

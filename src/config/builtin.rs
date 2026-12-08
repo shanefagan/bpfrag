@@ -281,6 +281,7 @@ pub fn builtin_profiles() -> [Profile; 3] {
         dscp: true,
         writeback: None,
         wifi_powersave_off: false,
+        tcp_thin_linear_timeouts: true,
     };
     let competitive = Profile {
         tier: Tier::Competitive,
@@ -295,6 +296,7 @@ pub fn builtin_profiles() -> [Profile; 3] {
         dscp: true,
         writeback: wb,
         wifi_powersave_off: true,
+        tcp_thin_linear_timeouts: true,
     };
     let intense = Profile {
         tier: Tier::Intense,
@@ -309,6 +311,7 @@ pub fn builtin_profiles() -> [Profile; 3] {
         dscp: true,
         writeback: wb,
         wifi_powersave_off: true,
+        tcp_thin_linear_timeouts: true,
     };
     [casual, competitive, intense]
 }

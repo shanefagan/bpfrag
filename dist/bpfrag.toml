@@ -62,8 +62,8 @@
 # "random" tests one setting per day (or per boot), picked from a pool and
 # saved in /var/lib/bpfrag, leaving out settings this machine already has.
 # Or name one: dscp, wifi_power_save, socket_buffers, writeback, bulk,
-# coalescing (if a tier below sets coalesce_usecs), sysctl:<name> for a
-# sysctl a tier sets, or all
+# tcp_thin_linear_timeouts, coalescing (if a tier below sets coalesce_usecs),
+# sysctl:<name> for a sysctl a tier sets, or all
 # (every setting at once: the whole package, not one cause).
 [experiment]
 # setting = "random"
@@ -88,6 +88,7 @@
 # [tier.all]
 # writeback = false                         # leave dirty writeback alone
 # wifi_powersave_off = false                # leave Wi-Fi power save alone
+# tcp_thin_linear_timeouts = false          # leave thin-stream TCP timeouts alone
 
 # [tier.intense]
 # coalesce_usecs = 10                       # NIC interrupt coalescing, rx/tx µs (not set by default)

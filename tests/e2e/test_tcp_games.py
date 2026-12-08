@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from rig import REPO, SERVER, dscps, run
+from rig import REPO, SERVER, dscps, run, sysctl
 
 
 def test_a_tcp_game_is_tuned_and_marked_until_it_exits(rig):
@@ -23,6 +23,7 @@ def test_a_tcp_game_is_tuned_and_marked_until_it_exits(rig):
         timeout=30,
     )
     daemon.wait_for_profile("COMPETITIVE")
+    assert sysctl("net.ipv4.tcp_thin_linear_timeouts") == "1"
     assert rig.changed(), "the competitive profile changed nothing"
     packets = rig.capture(f"tcp and dst port 27016 and src 10.99.0.1 and dst {SERVER}", 40)
     assert dscps(packets) == {32}, packets

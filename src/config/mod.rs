@@ -440,6 +440,10 @@ pub struct Profile {
     /// Turn Wi-Fi power save off on wireless interfaces for the match, so
     /// the radio never dozes between packets.
     pub wifi_powersave_off: bool,
+    /// Set net.ipv4.tcp_thin_linear_timeouts = 1 during TCP game matches,
+    /// so back-to-back packet losses on thin streams retry linearly
+    /// instead of doubling the timeout.
+    pub tcp_thin_linear_timeouts: bool,
 }
 
 /// `knob = false` turns a knob off, `knob = <value>` sets it.
@@ -459,6 +463,7 @@ pub struct TierOverride {
     pub dscp: Option<bool>,
     pub writeback: Option<Setting<Writeback>>,
     pub wifi_powersave_off: Option<bool>,
+    pub tcp_thin_linear_timeouts: Option<bool>,
 }
 
 fn merge_opt<T: Clone>(dst: &mut Option<T>, ov: &Option<Setting<T>>, what: &str) -> Result<()> {
@@ -506,6 +511,9 @@ impl TierOverride {
         merge_opt(&mut tier.writeback, &self.writeback, "writeback")?;
         if let Some(w) = self.wifi_powersave_off {
             tier.wifi_powersave_off = w;
+        }
+        if let Some(t) = self.tcp_thin_linear_timeouts {
+            tier.tcp_thin_linear_timeouts = t;
         }
         Ok(())
     }
@@ -701,12 +709,15 @@ impl Config {
         let Some(s) = Setting::parse(&e.setting).context("experiment.setting")? else {
             return Ok(ExperimentPlan::None);
         };
-        if !s.used_by(&self.profiles, self.bulk.enabled) {
+        let tcp_tune = self.detect.tcp == TcpMode::Tune;
+        if !s.used_by(&self.profiles, self.bulk.enabled, tcp_tune) {
             bail!(
                 "experiment.setting {:?}: no tier changes it, so both arms would be the same{}",
                 e.setting,
                 if s == Setting::Bulk {
                     " (set bulk.enabled = true)"
+                } else if s == Setting::TcpThinLinearTimeouts {
+                    " (set detect.tcp = \"tune\")"
                 } else {
                     ""
                 }
@@ -730,6 +741,7 @@ impl Config {
             coalesce_usecs: toml::Value,
             writeback: toml::Value,
             wifi_powersave_off: bool,
+            tcp_thin_linear_timeouts: bool,
             sysctl: BTreeMap<String, String>,
         }
         #[derive(Serialize)]
@@ -754,6 +766,7 @@ impl Config {
                         .map(|u| toml::Value::Integer(u.into()))
                         .unwrap_or(toml::Value::Boolean(false)),
                     wifi_powersave_off: p.wifi_powersave_off,
+                    tcp_thin_linear_timeouts: p.tcp_thin_linear_timeouts,
                     writeback: match p.writeback {
                         Some(w) => toml::Value::try_from(w).unwrap_or(toml::Value::Boolean(false)),
                         None => toml::Value::Boolean(false),
@@ -928,6 +941,12 @@ mod tests {
                 .map_err(|e| format!("{e:#}"))
         };
         ok("[experiment]\nsetting = \"wifi_power_save\"\n").unwrap();
+        ok("[experiment]\nsetting = \"tcp_thin_linear_timeouts\"\n").unwrap();
+        assert!(
+            ok("[detect]\ntcp = \"off\"\n[experiment]\nsetting = \"tcp_thin_linear_timeouts\"\n")
+                .unwrap_err()
+                .contains("detect.tcp = \"tune\"")
+        );
         ok("[experiment]\nsetting = \"sysctl:net.core.rmem_max\"\n").unwrap();
         // one no tier sets has two arms the same: coalescing, unless the
         // config sets it

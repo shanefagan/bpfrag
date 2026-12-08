@@ -28,6 +28,7 @@ something below is a hypothesis rather than established, it says so.
 | [netdev_budget / _usecs](#netdev_budget-and-netdev_budget_usecs) | verified | No longer set (from 0.16.0): only matters when receive processing is saturated, and none measured | Measured: [findings.md](findings.md#match-comparisons) |
 | [udp_early_demux](#udp_early_demux) | verified | None: it's already on by default | None (no-op) |
 | [Dirty writeback](#dirty-writeback-vmdirty_) | partly | Not networking; smaller writeback bursts | Low |
+| [Thin-stream TCP timeouts](#thin-stream-tcp-timeouts-tcp_thin_linear_timeouts) | verified | Shorter freezes on back-to-back client packet loss in TCP games (Wi-Fi/hotspots) | High for the mechanism, unmeasured in matches |
 | [Bulk demotion (LE)](#bulk-demotion-dscp-le) | verified | Real with CAKE on the machine or a router that adopts client marks | High for the mechanism, unmeasured in matches |
 
 "Unmeasured in matches" means bpfrag's tests confirm it does what it says
@@ -393,3 +394,36 @@ a download with `[bulk]` on and off.
 
 **Confidence:** high for the mechanism (the self-test and e2e rig check the
 marks both ways), unmeasured in real matches.
+
+## Thin-stream TCP timeouts (`tcp_thin_linear_timeouts`)
+
+**Changes:** sets `net.ipv4.tcp_thin_linear_timeouts = 1` during TCP game
+matches only (and puts it back afterwards); UDP matches leave it alone. Set
+`tcp_thin_linear_timeouts = false` under `[tier.all]` to leave it off.
+
+**Mechanism:** games that talk TCP send a thin stream of small packets (about
+13 sends/s in Path of Exile 2, rarely having 4 packets in flight;
+[`Documentation/networking/tcp-thin.rst`](https://docs.kernel.org/networking/tcp-thin.html)).
+When a packet is lost, a thin stream cannot collect three duplicate ACKs for
+fast retransmit and waits for RACK-TLP (`tcp_early_retrans = 3`, RFC 8985) or
+for the retransmission timeout (at least `tcp_rto_min_us`, 200 ms). If that
+retransmission is lost too, the kernel normally doubles the timeout each time.
+With `tcp_thin_linear_timeouts = 1`, `tcp_retransmit_timer()` in
+`net/ipv4/tcp_timer.c` keeps the timeout linear for up to
+`TCP_THIN_LINEAR_RETRIES` (6) attempts before backing off. Because the kernel
+reads the sysctl when the timer fires, setting it after match detection reaches
+the game's already-open socket.
+
+**Expect:** shorter stalls when two consecutive outgoing packets from the client
+are lost (hypothesis: Wi-Fi or a phone hotspot; on a clean wired line,
+retransmission timeouts rarely happen, so it is a no-op). It only covers the
+client-to-server direction; server retransmissions are up to the server's
+kernel.
+
+**See it:** the health line's TCP retransmission count, and
+`nstat -az TcpExtTCPTimeouts` before and after a match. Test it with
+`[experiment] setting = "tcp_thin_linear_timeouts"` (included in the Wi-Fi
+pool).
+
+**Confidence:** verified kernel mechanism; real-match effect on Wi-Fi is a
+hypothesis ([experiment 21](experiments.md#21-thin-stream-tcp-timeouts)).

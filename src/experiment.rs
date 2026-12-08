@@ -31,6 +31,7 @@ pub enum Setting {
     Coalescing,
     Writeback,
     Bulk,
+    TcpThinLinearTimeouts,
     /// One or more sysctls, by name.
     Sysctls(Vec<&'static str>),
     /// A sysctl named in the config (`sysctl:net.core.busy_poll`).
@@ -44,13 +45,14 @@ pub const RANDOM: &str = "random";
 /// change there.
 pub const WIRED_POOL: &[&str] = &["dscp", "socket_buffers", "writeback", "bulk"];
 
-/// The pool for Wi-Fi: the same, and Wi-Fi power save.
+/// The pool for Wi-Fi: the same, plus Wi-Fi power save and thin-stream TCP timeouts.
 pub const WIFI_POOL: &[&str] = &[
     "dscp",
     "wifi_power_save",
     "socket_buffers",
     "writeback",
     "bulk",
+    "tcp_thin_linear_timeouts",
 ];
 
 /// The names `[experiment] setting` accepts, for messages and docs.
@@ -62,6 +64,7 @@ pub const NAMES: &[&str] = &[
     "socket_buffers",
     "writeback",
     "bulk",
+    "tcp_thin_linear_timeouts",
     "sysctl:<name>",
 ];
 
@@ -82,6 +85,7 @@ impl Setting {
             ]),
             "writeback" => Setting::Writeback,
             "bulk" => Setting::Bulk,
+            "tcp_thin_linear_timeouts" => Setting::TcpThinLinearTimeouts,
             other => match other.strip_prefix("sysctl:") {
                 Some(k) if !k.is_empty() => Setting::Sysctl(k.to_string()),
                 _ => bail!("unknown setting {other:?}; one of {}", NAMES.join(", ")),
@@ -99,12 +103,17 @@ impl Setting {
                 p.wifi_powersave_off = false;
                 p.coalesce_usecs = None;
                 p.writeback = None;
+                p.tcp_thin_linear_timeouts = false;
             }
             Setting::Dscp => p.dscp = false,
             Setting::WifiPowerSave => p.wifi_powersave_off = false,
             Setting::Coalescing => p.coalesce_usecs = None,
             Setting::Writeback => p.writeback = None,
             Setting::Bulk => {}
+            Setting::TcpThinLinearTimeouts => {
+                p.tcp_thin_linear_timeouts = false;
+                p.sysctl.remove("net.ipv4.tcp_thin_linear_timeouts");
+            }
             Setting::Sysctls(keys) => {
                 for k in keys {
                     p.sysctl.remove(*k);
@@ -123,7 +132,7 @@ impl Setting {
 
     /// Does any tier set this at all? An experiment on something no tier
     /// changes would compare two identical arms.
-    pub fn used_by(&self, profiles: &[Profile], bulk_enabled: bool) -> bool {
+    pub fn used_by(&self, profiles: &[Profile], bulk_enabled: bool, tcp_tune: bool) -> bool {
         profiles.iter().any(|p| match self {
             Setting::All => true,
             Setting::Dscp => p.dscp,
@@ -131,6 +140,7 @@ impl Setting {
             Setting::Coalescing => p.coalesce_usecs.is_some(),
             Setting::Writeback => p.writeback.is_some(),
             Setting::Bulk => bulk_enabled,
+            Setting::TcpThinLinearTimeouts => tcp_tune && p.tcp_thin_linear_timeouts,
             Setting::Sysctls(keys) => keys.iter().any(|k| p.sysctl.contains_key(*k)),
             Setting::Sysctl(k) => p.sysctl.contains_key(k),
         })
@@ -167,9 +177,16 @@ impl Arm {
     /// Why this match can't show the setting's effect, if it can't.
     /// `in_place`: the system already had the setting's values when the
     /// match began. `bulk_moved`: some process was bulk during it.
-    pub fn no_effect(&self, in_place: bool, bulk_moved: bool) -> Option<&'static str> {
+    /// `is_tcp`: the match was a TCP game.
+    pub fn no_effect(
+        &self,
+        in_place: bool,
+        bulk_moved: bool,
+        is_tcp: bool,
+    ) -> Option<&'static str> {
         match self.setting {
             Setting::Bulk if !bulk_moved => Some("nothing to demote"),
+            Setting::TcpThinLinearTimeouts if !is_tcp => Some("not a TCP game"),
             Setting::Bulk | Setting::Dscp | Setting::All => None,
             _ if in_place => Some("already in place"),
             _ => None,
@@ -218,6 +235,7 @@ pub fn candidates(
     names: &[String],
     profiles: &[Profile],
     bulk_enabled: bool,
+    tcp_tune: bool,
     mut would_change: impl FnMut(&Setting) -> bool,
 ) -> (Vec<(String, Setting)>, Vec<String>) {
     let mut keep = Vec::new();
@@ -226,7 +244,7 @@ pub fn candidates(
         let Ok(Some(s)) = Setting::parse(n) else {
             continue;
         };
-        if s == Setting::All || !s.used_by(profiles, bulk_enabled) {
+        if s == Setting::All || !s.used_by(profiles, bulk_enabled, tcp_tune) {
             continue;
         }
         if s == Setting::Dscp && bulk_enabled {
@@ -357,8 +375,10 @@ mod tests {
     fn pools_follow_the_link() {
         let auto = Pool::Named("auto".into());
         assert!(!pool_names(&auto, Link::Wired).contains(&"wifi_power_save".into()));
+        assert!(!pool_names(&auto, Link::Wired).contains(&"tcp_thin_linear_timeouts".into()));
         assert!(!pool_names(&auto, Link::Wired).contains(&"coalescing".into()));
         assert!(pool_names(&auto, Link::Wifi).contains(&"wifi_power_save".into()));
+        assert!(pool_names(&auto, Link::Wifi).contains(&"tcp_thin_linear_timeouts".into()));
         assert!(!pool_names(&auto, Link::Wifi).contains(&"coalescing".into()));
         // a named pool ignores the link; a list is taken as given
         assert!(
@@ -379,15 +399,30 @@ mod tests {
         let profiles = builtin_profiles();
         let pool = pool_names(&Pool::Named("wired".into()), Link::Wired);
         // writeback already in place here, everything else would change
-        let (keep, in_place) = candidates(&pool, &profiles, false, |s| *s != Setting::Writeback);
+        let (keep, in_place) =
+            candidates(&pool, &profiles, false, true, |s| *s != Setting::Writeback);
         let kept: Vec<&str> = keep.iter().map(|(n, _)| n.as_str()).collect();
         assert!(kept.contains(&"socket_buffers") && kept.contains(&"dscp"));
         assert!(!kept.contains(&"bulk"), "bulk is off");
         assert_eq!(in_place, ["writeback"]);
         // with bulk on, bulk joins and dscp leaves (the marker does both)
-        let (keep, _) = candidates(&pool, &profiles, true, |_| true);
+        let (keep, _) = candidates(&pool, &profiles, true, true, |_| true);
         let kept: Vec<&str> = keep.iter().map(|(n, _)| n.as_str()).collect();
         assert!(kept.contains(&"bulk") && !kept.contains(&"dscp"));
+        // wifi pool leaves tcp_thin_linear_timeouts out when TCP tuning is off
+        let wifi = pool_names(&Pool::Named("wifi".into()), Link::Wifi);
+        let (keep_tcp, _) = candidates(&wifi, &profiles, false, true, |_| true);
+        let (keep_no_tcp, _) = candidates(&wifi, &profiles, false, false, |_| true);
+        assert!(
+            keep_tcp
+                .iter()
+                .any(|(n, _)| n == "tcp_thin_linear_timeouts")
+        );
+        assert!(
+            !keep_no_tcp
+                .iter()
+                .any(|(n, _)| n == "tcp_thin_linear_timeouts")
+        );
     }
 
     #[test]
@@ -470,24 +505,49 @@ mod tests {
             on: true,
         };
         let bulk = arm(Setting::Bulk, "bulk");
-        assert_eq!(bulk.no_effect(false, false), Some("nothing to demote"));
-        assert_eq!(bulk.no_effect(false, true), None);
         assert_eq!(
-            bulk.label_with(bulk.no_effect(false, false)),
+            bulk.no_effect(false, false, false),
+            Some("nothing to demote")
+        );
+        assert_eq!(bulk.no_effect(false, true, false), None);
+        assert_eq!(
+            bulk.label_with(bulk.no_effect(false, false, false)),
             "bulk on (no effect: nothing to demote)"
         );
+        let thin = arm(Setting::TcpThinLinearTimeouts, "tcp_thin_linear_timeouts");
+        assert_eq!(thin.no_effect(false, false, false), Some("not a TCP game"));
+        assert_eq!(thin.no_effect(true, false, true), Some("already in place"));
+        assert_eq!(thin.no_effect(false, false, true), None);
         let wb = arm(Setting::Writeback, "writeback");
-        assert_eq!(wb.no_effect(true, false), Some("already in place"));
-        assert_eq!(wb.no_effect(false, false), None);
+        assert_eq!(wb.no_effect(true, false, false), Some("already in place"));
+        assert_eq!(wb.no_effect(false, false, false), None);
         assert_eq!(wb.label_with(None), "writeback on");
         // marking and "all" always do something
-        assert_eq!(arm(Setting::Dscp, "dscp").no_effect(true, false), None);
-        assert_eq!(arm(Setting::All, "all").no_effect(true, false), None);
+        assert_eq!(
+            arm(Setting::Dscp, "dscp").no_effect(true, false, false),
+            None
+        );
+        assert_eq!(arm(Setting::All, "all").no_effect(true, false, false), None);
 
         let mut all = builtin_profiles()[2].clone();
         Setting::All.strip(&mut all);
         assert!(all.sysctl.is_empty() && !all.dscp && !all.wifi_powersave_off);
-        assert!(all.coalesce_usecs.is_none() && all.writeback.is_none());
+        assert!(
+            all.coalesce_usecs.is_none()
+                && all.writeback.is_none()
+                && !all.tcp_thin_linear_timeouts
+        );
+        let mut thin_p = builtin_profiles()[1].clone();
+        thin_p
+            .sysctl
+            .insert("net.ipv4.tcp_thin_linear_timeouts".into(), "1".into());
+        Setting::TcpThinLinearTimeouts.strip(&mut thin_p);
+        assert!(!thin_p.tcp_thin_linear_timeouts);
+        assert!(
+            !thin_p
+                .sysctl
+                .contains_key("net.ipv4.tcp_thin_linear_timeouts")
+        );
     }
 
     #[test]
@@ -511,10 +571,12 @@ mod tests {
     #[test]
     fn unused_settings_are_caught() {
         let profiles = builtin_profiles();
-        assert!(Setting::Dscp.used_by(&profiles, false));
-        assert!(!Setting::Bulk.used_by(&profiles, false));
-        assert!(Setting::Bulk.used_by(&profiles, true));
-        assert!(!Setting::Sysctl("net.ipv4.tcp_ecn".into()).used_by(&profiles, false));
+        assert!(Setting::Dscp.used_by(&profiles, false, true));
+        assert!(!Setting::Bulk.used_by(&profiles, false, true));
+        assert!(Setting::Bulk.used_by(&profiles, true, true));
+        assert!(Setting::TcpThinLinearTimeouts.used_by(&profiles, false, true));
+        assert!(!Setting::TcpThinLinearTimeouts.used_by(&profiles, false, false));
+        assert!(!Setting::Sysctl("net.ipv4.tcp_ecn".into()).used_by(&profiles, false, true));
     }
 
     #[test]

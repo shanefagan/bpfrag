@@ -157,7 +157,7 @@ midnight stays one experiment. Settings this machine already has (because
 the distribution ships them, or bpftune holds them) are left out, since
 both halves would be the same. The pools are the settings the built-in
 profiles change: `dscp`, `socket_buffers`, `writeback` and `bulk`, plus
-`wifi_power_save` on Wi-Fi. The day's pick waits until the network is up.
+`wifi_power_save` and `tcp_thin_linear_timeouts` on Wi-Fi. The day's pick waits until the network is up.
 `sudo bpfrag --check` shows today's pick.
 
 Testing one setting at a time is the point: switching everything off at
@@ -167,7 +167,7 @@ which setting did it.
 To test one setting yourself, name it: `setting = "socket_buffers"`. The
 names are the sections of [knobs.md](knobs.md): `dscp` (needs `[bulk]
 enabled = false`), `wifi_power_save`, `socket_buffers`, `writeback`,
-`bulk`, `coalescing` (only if your config sets `coalesce_usecs`),
+`bulk`, `tcp_thin_linear_timeouts`, `coalescing` (only if your config sets `coalesce_usecs`),
 `all`, or `sysctl:<name>` for a single sysctl.
 
 Either way, each match logs its arm when it starts (`Experiment:
@@ -177,11 +177,12 @@ of matches.
 
 A match where the setting had nothing to do is the same on both arms, and
 its health line says so: `experiment: bulk on (no effect: nothing to
-demote)` when no process moved bulk data, `(no effect: already in place)`
-when the system had the setting's values before the match began. Its
-timeline's last row carries the same note. `matches.py --compare arm` and
-`graphs.py` leave such matches out; the CSV keeps them, with the reason in
-`no_effect`.
+demote)` when no process moved bulk data, `(no effect: not a TCP game)`
+for `tcp_thin_linear_timeouts` on a UDP match, and `(no effect: already
+in place)` when the system had the setting's values before the match
+began. Its timeline's last row carries the same note. `matches.py
+--compare arm` and `graphs.py` leave such matches out; the CSV keeps
+them, with the reason in `no_effect`.
 
 Why random: picking which matches get which setting by hand, or running
 one evening of each, lets everything else that varies (time of day, the

@@ -45,6 +45,7 @@ SYSCTLS = (
     "net.core.busy_read",
     "net.core.netdev_budget",
     "net.core.netdev_max_backlog",
+    "net.ipv4.tcp_thin_linear_timeouts",
     "net.ipv4.udp_mem",
     "vm.dirty_bytes",
     "vm.dirty_ratio",

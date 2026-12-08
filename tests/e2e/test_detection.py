@@ -41,6 +41,10 @@ def test_a_game_is_detected_and_tuned(rig, match):
     daemon, _game = match
     assert daemon.logged(r"Match detected: fakeshooter.*COMPETITIVE")
     assert sysctl("net.core.busy_poll") == "50"
+    assert (
+        sysctl("net.ipv4.tcp_thin_linear_timeouts")
+        == rig.baseline["net.ipv4.tcp_thin_linear_timeouts"]
+    )
     assert int(sysctl("vm.dirty_bytes")) > 0, "writeback not tightened"
     # 64 echoes a second arrive about 15.6 ms apart
     line = wait_until(

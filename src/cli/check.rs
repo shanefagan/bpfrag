@@ -119,6 +119,12 @@ pub fn run(cfg: &Config) -> bool {
         .filter(|k| !sysctl_path(k).is_some_and(|p| p.exists()))
         .map(String::as_str)
         .collect();
+    if cfg.detect.tcp == crate::config::TcpMode::Tune
+        && cfg.profiles.iter().any(|p| p.tcp_thin_linear_timeouts)
+        && !sysctl_path("net.ipv4.tcp_thin_linear_timeouts").is_some_and(|p| p.exists())
+    {
+        missing.push("net.ipv4.tcp_thin_linear_timeouts");
+    }
     missing.sort();
     missing.dedup();
     if missing.is_empty() {
@@ -231,6 +237,9 @@ fn settings(cfg: &Config, skip: &HashSet<String>) {
     let mut keys: Vec<&String> = cfg.profiles.iter().flat_map(|p| p.sysctl.keys()).collect();
     keys.sort();
     keys.dedup();
+    let has_thin_key = keys
+        .iter()
+        .any(|k| k.as_str() == "net.ipv4.tcp_thin_linear_timeouts");
     println!("Settings now, and what each tier would set (\"=\" means it already holds that):");
     for k in keys {
         let Some(cur) = sysctl_path(k).and_then(|p| read_trim(p).ok()) else {
@@ -254,6 +263,25 @@ fn settings(cfg: &Config, skip: &HashSet<String>) {
             ""
         };
         println!("  {k:<32} {cur:<12} {}{note}", tiers.join(", "));
+    }
+    if cfg.detect.tcp == crate::config::TcpMode::Tune
+        && cfg.profiles.iter().any(|p| p.tcp_thin_linear_timeouts)
+        && !has_thin_key
+    {
+        let k = "net.ipv4.tcp_thin_linear_timeouts";
+        match sysctl_path(k).and_then(|p| read_trim(p).ok()) {
+            Some(cur) => {
+                let cur = norm_ws(&cur);
+                let target = if cur == "1" { "=" } else { "1" };
+                let note = if skip.contains(k) {
+                    " (left to bpftune)"
+                } else {
+                    ""
+                };
+                println!("  {k:<32} {cur:<12} {target} (TCP games){note}");
+            }
+            None => println!("  {k:<32} not on this kernel"),
+        }
     }
 }
 
