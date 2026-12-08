@@ -165,10 +165,9 @@ once (`setting = "all"`) can show whether bpfrag helps as a whole, but not
 which setting did it.
 
 To test one setting yourself, name it: `setting = "socket_buffers"`. The
-names are the sections of [knobs.md](knobs.md): `dscp`,
-`wifi_power_save`, `socket_buffers`, `writeback`, `bulk` (needs `[bulk]
-enabled = true`), `coalescing` (only if your config sets
-`coalesce_usecs`),
+names are the sections of [knobs.md](knobs.md): `dscp` (needs `[bulk]
+enabled = false`), `wifi_power_save`, `socket_buffers`, `writeback`,
+`bulk`, `coalescing` (only if your config sets `coalesce_usecs`),
 `all`, or `sysctl:<name>` for a single sysctl.
 
 Either way, each match logs its arm when it starts (`Experiment:
@@ -308,8 +307,7 @@ comment="#")` reads it.
 
 Ordered by how likely each is to show something:
 
-1. **Bulk demotion during a download** (`setting = "bulk"`, with
-   `[bulk] enabled = true`). Keep a big download or seed running through
+1. **Bulk demotion during a download** (`setting = "bulk"`). Keep a big download or seed running through
    the experiment. This only shows an effect where something reads DSCP:
    CAKE (diffserv3, diffserv4 or diffserv8) on this machine, or a router
    that adopts client marks (dscpclassify), and only when the line is

@@ -257,8 +257,8 @@ impl Default for Dscp {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Bulk {
-    /// Mark bulk flows. When off, bulk transfers are still detected and
-    /// shown (in --monitor and the log), but nothing is marked.
+    /// Mark bulk flows. True by default; when off, bulk transfers are still
+    /// detected and shown (in --monitor and the log), but nothing is marked.
     pub enabled: bool,
     /// DSCP for bulk packets. LE (RFC 8622) is CAKE's Bulk tin with
     /// diffserv3/4/8; use CS1 for routers that predate LE.
@@ -358,7 +358,7 @@ pub enum ExperimentPlan {
 impl Default for Bulk {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             class: "LE".into(),
             min_mbps: 2.0,
             secs: 5,
@@ -948,21 +948,22 @@ mod tests {
                 .contains("keep")
         );
         assert!(
-            ok("[experiment]\nsetting = \"bulk\"\n")
+            ok("[bulk]\nenabled = false\n[experiment]\nsetting = \"bulk\"\n")
                 .unwrap_err()
                 .contains("bulk.enabled = true")
         );
+        ok("[experiment]\nsetting = \"bulk\"\n").unwrap();
         assert!(
             ok("[experiment]\nsetting = \"sysctl:net.ipv4.tcp_ecn\"\n")
                 .unwrap_err()
                 .contains("no tier changes it")
         );
         assert!(
-            ok("[bulk]\nenabled = true\n[experiment]\nsetting = \"dscp\"\n")
+            ok("[experiment]\nsetting = \"dscp\"\n")
                 .unwrap_err()
                 .contains("bulk.enabled = false")
         );
-        ok("[bulk]\nenabled = true\n[experiment]\nsetting = \"bulk\"\n").unwrap();
+        ok("[bulk]\nenabled = false\n[experiment]\nsetting = \"dscp\"\n").unwrap();
     }
 
     #[test]

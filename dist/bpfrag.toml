@@ -43,9 +43,9 @@
 # override = false       # also rewrite packets the game already marked
 # interfaces = ["wlan0"] # default: interfaces with a default route
 
-# Bulk transfers during a match (a Steam download, a torrent) can be marked
+# Bulk transfers during a match (a Steam download, a torrent) are marked
 # low priority, so CAKE (diffserv3/4/8) or a QoS router serves the game first.
-# Off by default: while off, they are still shown in --monitor and the log.
+# On by default: set `enabled = false` to observe them without marking.
 [bulk]
 # enabled = true
 # class = "LE"           # RFC 8622 lower effort; CS1 for routers that predate LE

@@ -358,9 +358,9 @@ it's optional (`writeback = false` under `[tier.all]`).
 
 ## Bulk demotion (DSCP LE)
 
-**Changes:** with `[bulk] enabled = true`, packets of other processes
-moving bulk data during a match get DSCP LE (1), in both directions,
-unless already marked. See the README for what counts as bulk.
+**Changes:** on by default (turn off with `[bulk] enabled = false`),
+packets of other processes moving bulk data during a match get DSCP LE (1),
+in both directions, unless already marked. See the README for what counts as bulk.
 
 **Mechanism:**
 

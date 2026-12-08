@@ -163,13 +163,14 @@ Bazzite.
 ## Bulk transfers during a match
 
 A Steam download or a torrent running during a match fills the queues
-the game's packets wait in. bpfrag can mark that traffic low priority
-for the length of the match, so whatever honours DSCP serves the game
-first. It's off by default; turn it on in `/etc/bpfrag/bpfrag.toml`:
+the game's packets wait in. By default, bpfrag marks that traffic low
+priority for the length of the match, so whatever honours DSCP serves the
+game first. Set `enabled = false` under `[bulk]` in
+`/etc/bpfrag/bpfrag.toml` to observe them without marking:
 
 ```toml
 [bulk]
-enabled = true
+enabled = false
 ```
 
 - **What counts as bulk:** any process other than the game moving at

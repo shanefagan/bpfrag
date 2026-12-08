@@ -511,8 +511,8 @@ a smaller window (7–15 slots) and shorter wait (AIFSN 2) than best effort
 That's the uplink only, and only when the air is contended.
 
 **How:** `setting = "dscp"`, with another device streaming or downloading
-over the same access point throughout. Keep `[bulk] enabled = false`
-(the experiment refuses otherwise).
+over the same access point throughout. Set `[bulk] enabled = false`
+(the experiment refuses otherwise, since bulk is on by default).
 
 **Read it:** 99% gap and stalls; the game's own ping graph for the uplink
 side, which bpfrag can't see (M3 would).
@@ -532,7 +532,7 @@ A plain FIFO doesn't; Smart Queues (UniFi) or CAKE on the router would,
 or at least would keep the queue short.
 
 **How:** three conditions, each with a long seed at no upload limit:
-`setting = "bulk"` (with `[bulk] enabled = true`) on the router as it is,
+`setting = "bulk"` on the router as it is,
 then the same with Smart Queues set to about 90% of the upload, then
 seeding paused as the reference. The router change is by hand, so run
 each condition as its own block of matches.
