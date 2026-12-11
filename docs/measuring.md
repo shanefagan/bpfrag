@@ -104,7 +104,10 @@ Limits to keep in mind:
   outage in between showed in neither figure. Now the meter reports those
   stretches separately, and one counts as a stall (and as the longest gap)
   when the game kept sending at a quarter of its usual rate or more
-  through every reading it covered: in a lobby or a load the game stops
+  through every trailing silent reading it covered (from 0.19.1, only if
+  the reported stretch actually fits inside those trailing readings, so a
+  reused local port's idle time after a relay switch doesn't count): in a
+  lobby or a load the game stops
   sending too. The log and the timeline's `events` say "nothing from the
   server for N s". Only in play (a minute in, not loading), like the other
   gap figures.
@@ -335,7 +338,8 @@ already hold their tier's value ([distros.md](distros.md)).
 Open a [Share match data](https://github.com/shanefagan/bpfrag/issues/new?template=match_data.yml)
 issue and paste the CSV from `matches.py`, with a few lines about the
 setup: distribution, connection, line speed, any queue management, and
-what was running alongside. The CSV has no addresses or host names, but
+what was running alongside (`sudo bpfrag --report` gives the kernel, NIC
+driver and config in one go). The CSV has no addresses or host names, but
 it does name the games and the times. Results go into
 [findings.md](findings.md), "no difference" included.
 
@@ -348,10 +352,3 @@ it does name the games and the times. Results go into
   queue?
 - **Stalls on Wi-Fi only:** a power save or roaming suspect. Compare with
   power save off, and check `iw dev wlan0 link` for the signal.
-
-## Sharing results
-
-Add an entry to [findings.md](findings.md) with the setup, the conditions,
-the number of matches and the medians, including results where nothing
-changed. `sudo bpfrag --report` gives the setup details (kernel, NIC
-driver, config) in one go.

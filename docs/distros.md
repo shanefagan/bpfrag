@@ -29,14 +29,15 @@ it in.
 | TCP congestion control | `cubic` | `cubic` [u1] | `cubic` [u2] | `cubic`; BBRv3 is a build option, off by default [c2] | `bbr`, sysctl [b1] |
 | NetworkManager `wifi.powersave` | not set: the driver's default, which is on (`CFG80211_DEFAULT_PS=y`) | 3, on [u5] | 3, on [u6] | not set, so on | not set on desktops; 2, off, on the Deck image [b2] |
 
-## What bpfrag changes
+## What bpfrag changes (and optional sysctls)
 
 | | Kernel default | Ubuntu 24.04 | Ubuntu 26.04 | CachyOS | Bazzite |
 |---|---|---|---|---|---|
 | `net.core.rmem_max`, `wmem_max` | 4 MiB from Linux 6.18, 208 KiB before [k1] | 208 KiB (Linux 6.8) | 4 MiB (Linux 7.0) | 4 MiB (current kernels) | follows its kernel |
-| `net.core.netdev_max_backlog` | 1000 | 1000 | 1000 | 4096 [c1] | 1000 |
+| `net.core.rmem_default`, `wmem_default` | 208 KiB | kernel default | kernel default | kernel default | kernel default |
 | `vm.dirty_*` | ratio 20% / background 10% | kernel default | kernel default | ratio 10% / background 3% [c4]; 256 MiB / 64 MiB before [c1] | kernel default; Deck image 256 MiB / 128 MiB [b3] |
-| Busy polling, `netdev_budget*`, `rmem_default` | 0, 300 packets / 2 jiffies, 208 KiB | kernel default | kernel default | kernel default | kernel default |
+| `net.core.netdev_max_backlog` (removed in 0.16.0) | 1000 | 1000 | 1000 | 4096 [c1] | 1000 |
+| Busy polling, `netdev_budget*` (removed in 0.15.0 / 0.16.0) | 0, 300 packets / 2 jiffies | kernel default | kernel default | kernel default | kernel default |
 
 ## What that means for bpfrag
 
@@ -58,9 +59,9 @@ it in.
   cubic, which protects a game from a download on the same line. That
   would make bulk demotion matter less there; untested.
 - **CachyOS already raises `netdev_max_backlog`** past the kernel default
-  (bpfrag still raises it further, to 5000), and its writeback limits are
-  were exactly bpfrag's (256 MiB, background 64 MiB), so bpfrag's
-  writeback setting changed nothing there. They aren't any more: its
+  (to 4096; bpfrag no longer sets it by default since 0.16.0), and its
+  writeback limits used to be exactly bpfrag's (256 MiB, background 64 MiB),
+  so bpfrag's writeback setting changed nothing there. They aren't any more: its
   settings file now sets `vm.dirty_ratio` 10 and background 3 [c4],
   percentages of available memory, which on a gaming PC are well above
   256 and 64 MiB. On a current CachyOS bpfrag tightens them during a

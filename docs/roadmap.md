@@ -13,9 +13,10 @@ would show it. A new measurement needs a question it answers.
 
 1.0 means the surface stops moving, not that the features are finished.
 
-- **More matches on the current release.** The outage rule and
-  second-game detection (0.14.1) are tested synthetically; a week of real
-  play should show neither misfires.
+- **More matches on the current release.** Confirm recent health and
+  detection fixes (0.18.5 reconnect hold and loopback-tier fix, 0.19.1
+  reused-port outage cap, and 0.19.0 default bulk demotion) hold cleanly
+  over a week of real play.
 - **A page of stability promises:** which config keys, CLI flags, D-Bus
   names, timeline columns and journal fields won't change without a major
   version, and which are free to (log wording, the health line's text).
@@ -80,9 +81,9 @@ out), the bar is a visible effect.
 - **Other distributions' package repositories** (AUR, COPR, a PPA), once
   1.0 gives them something stable to carry.
 - **Results from more than one machine.** Every finding so far is one
-  desktop, one wired NIC, mostly one game. A documented way to share a
+  desktop (wired and Wi-Fi), mostly one game. A documented way to share a
   set of timelines (already free of addresses) would test whether the
-  findings hold on Wi-Fi, on a handheld, on other games.
+  findings hold on other hardware, handhelds, and other games.
 - **A status-bar or overlay example** beyond the waybar output, built on
   the D-Bus interface.
 

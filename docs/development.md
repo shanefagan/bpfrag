@@ -16,8 +16,13 @@ src/bpf_skel.rs              libbpf-cargo skeleton (BpfSkel)
 src/bpf_intf.rs              bindgen'd src/bpf/intf.h
 src/stats.rs                 metrics, --stats, --monitor, --waybar
 src/bus.rs                   the read-only D-Bus interface (docs/dbus.md)
+src/logger.rs                log formatting
+src/util.rs                  small shared helpers
 src/health/mod.rs            per-match health: packet gaps, drop counters
 src/health/counters.rs       the kernel drop counters it reads
+src/health/peers.rs          following the game's active server across relay moves
+src/health/silence.rs        lost-connection (3 s+ unanswered) tracking
+src/health/timeline.rs       per-second match CSV captures (/run/bpfrag/captures)
 
 src/bpf/main.bpf.c           BPF programs: per-process UDP counters, exit events, DSCP
                              marker, arrival meter
@@ -31,6 +36,9 @@ src/detect/mod.rs            windows, smoothing, tiers, hysteresis (pure, unit t
 src/detect/classify.rs       is-it-a-game rules
 src/detect/egress.rs         which links the game uses, with hysteresis
 src/detect/bulk.rs           which other processes move bulk data during a match
+src/detect/observe.rs        TCP game detection and session summaries
+src/detect/tagged.rs         BPFRAG_OBSERVE=1 per-game logging
+src/detect/track.rs          shared per-process window tracking
 
 src/tune/mod.rs              Knobs: apply a profile, restore everything
 src/tune/journal.rs          the restore journal and crash recovery
@@ -45,6 +53,7 @@ src/net/ethtool.rs           NIC interrupt coalescing (ethtool ioctl)
 src/net/nl80211.rs           Wi-Fi power save
 src/net/netdev.rs            which receive queue and IRQ a NAPI instance is
 src/net/genl.rs              generic netlink for both, no deps
+src/net/sockets.rs           /proc/net/udp socket drop attribution
 
 src/config/mod.rs            config file, command-line overrides, validation
 src/config/builtin.rs        built-in lists and tier profiles
@@ -92,14 +101,14 @@ just ci            # all of the below, as CI runs it
 |---|---|---|
 | `just fmt-check` | `cargo fmt --check` | |
 | `just lint` | `cargo clippy --locked --all-targets -- -D warnings`, and `cargo doc` with warnings as errors | |
-| `just test` | unit tests: detectors, classifier, config, journal, health, report, D-Bus, packaging (137) | |
+| `just test` | unit tests: detectors, classifier, config, journal, health, report, D-Bus, packaging (190) | |
 | `just build` | `cargo build --locked --release` | |
 | `just check-system` | `bpfrag --check`: what this machine and kernel support (never fails) | yes |
 | `just selftest` | `bpfrag --selftest`: BPF_PROG_TEST_RUN vectors through both tc programs, then 2,000 random and damaged packets each way (32 checks) | yes |
 | `just deny` | `cargo deny check` against `deny.toml`: RustSec advisories, permissive licences only, crates.io only (needs cargo-deny) | no |
 | `just unit-security` | `systemd-analyze security` on `dist/bpfrag.service`: fails if its exposure rises above 5.1 | no |
 | `just fuzz [packets] [seed]` | the selftest with 200,000 random packets; a failure prints the seed that repeats it | yes |
-| `just e2e` | real kernel: netns, fake Steam game, noise, crash recovery, D-Bus (32 tests; needs `python3-pytest`) | yes |
+| `just e2e` | real kernel: netns, fake Steam game, noise, crash recovery, D-Bus (39 tests; needs `python3-pytest`) | yes |
 | `just e2e-unit` | the same, with only the systemd unit's capabilities | yes |
 | `just msrv` | `cargo +1.85 check` (the `rust-version` in Cargo.toml) | |
 
@@ -160,9 +169,10 @@ baseline.
 
 ## Overhead
 
-The raw tracepoints fire on every socket send and receive. Anything that isn't
-UDP returns after a couple of field reads, and so does TCP outside a match
-(it's only counted while a match is on, for bulk detection). Measured with
+The raw tracepoints fire on every socket send and receive. Non-UDP/TCP
+sockets return after a couple of field reads, and so does TCP outside a
+match when `[detect] tcp = "off"` (with the default `tcp = "tune"`, TCP is
+counted all the time for TCP-game detection). Measured with
 `kernel.bpf_stats_enabled` inside a cloud microVM, so expect less on bare
 metal:
 

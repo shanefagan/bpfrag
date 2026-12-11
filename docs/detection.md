@@ -309,6 +309,7 @@ same 1-second windows:
 - anything on the always list (torrent clients) is bulk whenever it moves
   anything.
 
-TCP is only counted while a match is on. What happens to bulk traffic is
-in the README ("Bulk transfers during a match") and
-[knobs.md](knobs.md#bulk-demotion-dscp-le).
+With `[detect] tcp = "off"`, TCP is only counted while a match is on (for
+bulk detection); with `"tune"` (the default) or `"observe"`, TCP is
+counted all the time. What happens to bulk traffic is in the README
+("Bulk transfers during a match") and [knobs.md](knobs.md#bulk-demotion-dscp-le).

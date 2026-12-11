@@ -293,8 +293,8 @@ put it, it's mainly relevant for workloads like a busy web server.
 **See it:** the health line's backlog drops (`/proc/net/softnet_stat`
 column 2).
 
-**Confidence:** low that it matters for games. Kept because raise-only is
-harmless.
+**Confidence:** measured on one machine and one game (wired): no effect,
+removed from the default profiles in 0.16.0.
 
 ## `netdev_budget` and `netdev_budget_usecs`
 

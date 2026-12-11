@@ -312,6 +312,15 @@ Newest first. Versions matter: the gap figures changed meaning in 0.10.0
 
 ## Bugs found and what they taught
 
+- **0.19.0: a reused local port's idle time counted as an outage stall.**
+  On 2026-12-11 a Deadlock relay switch paused for 1 s and moved onto a
+  local port the game had used 10 minutes earlier; the arrival meter
+  reported `quiet_ns = 593.8 s` for that port. Because `Play::outage` did
+  not bound `quiet_ns` and scanned all of `recent` with `filter()`, that
+  single silent second turned 593.8 s into a stall and the match's longest
+  gap (`593822 ms`). Fixed in 0.19.1: only trailing silent readings count,
+  and `quiet_ns` must fit within them plus the two partial readings at
+  either end.
 - **0.18.4: brief visits to a loopback menu mid-match raised the tier.**
   On 2026-12-06 two 64-tick Deadlock matches visited the game's loopback
   menu (120–165 packets a second each way) for three seconds at a time

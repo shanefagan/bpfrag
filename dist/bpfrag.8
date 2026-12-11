@@ -15,16 +15,19 @@ bpfrag \- eBPF network tuning for competitive gaming that undoes itself
 .BR \-\-monitor " \fIsecs\fR | " \-\-waybar
 .SH DESCRIPTION
 .B bpfrag
-counts UDP traffic per process with eBPF. When a game's network traffic
-appears (a steady, two\-way stream of small packets from a process that is
-a game), it applies a networking profile chosen from the tick rate:
+counts UDP and TCP traffic per process with eBPF. When a game's network
+traffic appears (a steady, two\-way stream of small packets from a process
+that is a game), it applies a networking profile chosen from the tick rate:
 .BR CASUAL ,
 .B COMPETITIVE
 or
-.BR INTENSE .
-Depending on the tier, that covers DSCP marking of the game's packets,
-socket buffer headroom,
-Wi\-Fi power save and, optionally, tighter dirty\-page writeback.
+.BR INTENSE
+(TCP games stay at
+.BR COMPETITIVE ).
+Depending on the tier and transport, that covers DSCP marking of the game's
+packets, socket buffer headroom, Wi\-Fi power save,
+.B tcp_thin_linear_timeouts
+for TCP games and, optionally, tighter dirty\-page writeback.
 .PP
 Each original value is written to a journal before it is changed. When
 the match ends or the game exits, every change is put back. If the daemon
@@ -214,6 +217,16 @@ Extra command line flags for the systemd service
 .TP
 .I /run/bpfrag/journal.json
 Original values of everything changed during the current match.
+.TP
+.I /run/bpfrag/captures/
+Per\-second match timelines when
+.B [capture] timeline = true
+is set (in memory, cleared at reboot).
+.TP
+.I /var/lib/bpfrag/
+Saved daily/per\-boot
+.B [experiment]
+random pick.
 .TP
 .I /usr/share/dbus\-1/system.d/com.performativenonsense.Bpfrag1.conf
 D\-Bus policy: only root may own the name, anyone may read it.

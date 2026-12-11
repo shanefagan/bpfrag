@@ -61,6 +61,8 @@ and changed without fighting the verifier.
 | `net.ipv4.udp_early_demux` | 1 | 1 | 1 |
 | `vm.dirty_bytes` / `dirty_background_bytes` (lower-only) | untouched | 256 / 64 MiB | 256 / 64 MiB |
 | Wi-Fi power save (wireless interfaces) | untouched | off | off |
+| `net.ipv4.tcp_thin_linear_timeouts` (TCP games only) | 1 | 1 | 1 |
+| Bulk transfer DSCP mark (other processes) | LE | LE | LE |
 
 The buffer values come from the original bpftune gaming-tuner patches.
 "Raise-only" means bpfrag never shrinks something you already sized larger,
@@ -105,6 +107,7 @@ put `BPFRAG_OBSERVE=1 %command%` in its Steam launch options.
 shows the detector's view. [docs/detection.md](docs/detection.md) has the
 details: thresholds, classifier signals, tiers, and how the interfaces the
 game uses are followed.
+
 ## Is it helping?
 
 Every match gets a health report, live in `--monitor` and the Waybar
@@ -409,6 +412,7 @@ an issue. To contribute, data or code, see
 - [docs/measuring.md](docs/measuring.md): how to measure whether it helps
 - [docs/distros.md](docs/distros.md): distribution defaults, and what that leaves bpfrag to do
 - [docs/experiments.md](docs/experiments.md): experiments and checks worth running, and what each needs
+- [docs/roadmap.md](docs/roadmap.md): what might be built next, and what won't be
 - [docs/findings.md](docs/findings.md): results, open questions, bugs found, overhead
 - [docs/detection.md](docs/detection.md): how matches, tiers, interfaces and bulk transfers are detected
 - [docs/dbus.md](docs/dbus.md): the read-only D-Bus interface, for programs that follow matches
