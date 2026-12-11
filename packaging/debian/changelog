@@ -1,3 +1,9 @@
+bpfrag (0.19.1-1) unstable; urgency=medium
+
+  * Don't count a reused port's idle time as an outage stall.
+
+ -- Shane Fagan <shane@performativenonsense.com>  Fri, 11 Dec 2026 19:01:24 +0000
+
 bpfrag (0.19.0-1) unstable; urgency=medium
 
   * Bulk demotion is on by default, TCP game matches set net.ipv4.tcp_thin_linear_timeouts = 1, and ctrlc is updated to 3.5.4.

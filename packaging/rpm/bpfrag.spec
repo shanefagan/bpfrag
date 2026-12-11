@@ -10,7 +10,7 @@
 %global _lto_cflags %{nil}
 
 Name:           bpfrag
-Version:        0.19.0
+Version:        0.19.1
 Release:        1%{?dist}
 Summary:        eBPF network tuning for competitive gaming that undoes itself
 
@@ -117,6 +117,9 @@ fi
 %config(noreplace) %{_sysconfdir}/default/bpfrag
 
 %changelog
+* Fri Dec 11 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.1-1
+- Don't count a reused port's idle time as an outage stall.
+
 * Tue Dec 08 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.0-1
 - Bulk demotion is on by default, TCP game matches set net.ipv4.tcp_thin_linear_timeouts = 1, and ctrlc is updated to 3.5.4.
 
