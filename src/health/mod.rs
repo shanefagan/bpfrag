@@ -646,23 +646,29 @@ impl Play {
     /// sending too (or sends a keepalive a second). One that covered
     /// SILENT_READINGS readings or more is a lost connection, which
     /// silence.rs counts.
+    ///
+    /// A port the game used earlier and comes back to on a relay switch
+    /// reports how long that port sat idle, which can be minutes even when
+    /// the match only missed a second (Deadlock, 2026-12-11 18:19: 593.8 s
+    /// on a reused port across a 1 s relay move). Only the trailing silent
+    /// readings count, and `quiet_ns` must fit inside them plus the two
+    /// partial readings at either end.
     fn outage(&self, quiet_ns: u64) -> bool {
         if quiet_ns == 0 || self.sent.len() < LEARN {
             return false;
         }
         let usual = median(&self.sent).unwrap_or(0);
-        // the readings the stretch reached into, and those it covered
-        let reach = (quiet_ns / 1_000_000_000) as usize + 2;
         let covered: Vec<u64> = self
             .recent
             .iter()
             .rev()
-            .take(reach)
-            .filter(|(_, updates)| *updates == 0)
+            .take_while(|(_, updates)| *updates == 0)
             .map(|(sent, _)| *sent)
             .collect();
+        let max_ns = (covered.len() as u64 + 2).saturating_mul(1_000_000_000);
         !covered.is_empty()
             && covered.len() < SILENT_READINGS as usize
+            && quiet_ns <= max_ns
             && covered
                 .iter()
                 .all(|sent| sent.saturating_mul(QUIET_SENDING) >= usual)
@@ -1928,6 +1934,37 @@ mod tests {
             port.unanswered(&mut p);
         }
         port.back_after(&mut p, 4_600);
+        assert_eq!(p.outage_now, None);
+    }
+
+    #[test]
+    fn a_reused_ports_long_quiet_isnt_an_outage() {
+        // Deadlock, 2026-12-11 18:19: one silent second during a relay
+        // switch onto a local port that had sat idle for 593.8 s
+        let mut port = Port::new();
+        let mut p = playing(&mut port);
+        port.unanswered(&mut p);
+        port.back_after(&mut p, 593_800);
+        assert_eq!(p.outage_now, None);
+        let mut g = None;
+        for _ in 0..20 {
+            g = port.second(&mut p, 64, 15, 1);
+        }
+        let g = g.unwrap();
+        assert_eq!(g.stalls, 0, "{g:?}");
+        assert!(g.max_gap_ns < 100_000_000, "{g:?}");
+    }
+
+    #[test]
+    fn an_earlier_silent_reading_doesnt_make_a_later_quiet_an_outage() {
+        // a silent reading followed by normal play is not part of a quiet
+        // stretch that ends several readings later
+        let mut port = Port::new();
+        let mut p = playing(&mut port);
+        port.unanswered(&mut p);
+        port.second(&mut p, 64, 15, 1);
+        port.second(&mut p, 64, 15, 1);
+        port.back_after(&mut p, 2_500);
         assert_eq!(p.outage_now, None);
     }
 }
