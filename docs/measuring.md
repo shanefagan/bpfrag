@@ -67,7 +67,10 @@ Limits to keep in mind:
   first ten seconds, judged on the usual rate of the first minute. A
   reconnect after losing the server (`nothing from the server for N s`,
   three seconds or more) leaves out the handshake and state transfer as
-  traffic comes back (ten seconds from 0.18.5; three from 0.12.6). Don't
+  traffic comes back (ten seconds from 0.18.5; three from 0.12.6). From
+  0.19.2, for a game over TCP, so is a zone change: a second in which the
+  connection carrying most of its messages is one it hasn't used before,
+  with the second before it. Don't
   compare gap figures
   across 0.10.0, 0.11.0 or 0.12.0.
 - **Pauses count as play.** A paused Deadlock match keeps its full 64

@@ -827,6 +827,7 @@ impl<'a> Tuner<'a> {
                 tcp_rx: game.map(|x| x.tcp_rx_bytes),
                 udp_tx: game.map(|x| x.tx_pkts),
                 send: send_reading(&sends, &ports, reading),
+                over_tcp: s.transport == Transport::Tcp,
             },
         );
         if let Some(d) = self.health.outage() {

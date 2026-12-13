@@ -491,7 +491,11 @@ struct Reading {
 ///   stalls in an hour were loads). Also from a reading in which the
 ///   server sent its updates faster than usual and closer together (the
 ///   game's state arriving as a game starts), the reading before it
-///   included. Left out of everything.
+///   included. And, for a game over TCP, from a reading in which the
+///   connection carrying most of its updates is one it hasn't used before,
+///   the reading before it included: Path of Exile 2 opens a connection
+///   for each zone it loads, with a loading screen of up to a second and a
+///   half. Left out of everything.
 /// - **Usual rate:** Deadlock sends 32 updates a second instead of 64
 ///   while the player is dead and on the end screen; at more than 1% of
 ///   the gaps those stretches set the 99% figure. The half and 99% figures
@@ -531,6 +535,9 @@ struct Play {
     /// Readings the current load still lasts at least, and at most.
     loading_left: u32,
     loading_max: u32,
+    /// Ports that have carried the most of the match's updates in a
+    /// reading: for a game over TCP, its connections so far.
+    led: Vec<u16>,
     /// Every reading of play, and the last one the figures go up to
     /// (END_TRIM before the latest usual-rate one).
     readings: Vec<Reading>,
@@ -558,6 +565,9 @@ pub struct Game {
     /// Its sending as timed at send: stalls so far, and this reading's
     /// longest gap (ns).
     pub send: Option<(u64, u64)>,
+    /// The match is a game over TCP: the meter's ports are its
+    /// connections, timed as it receives.
+    pub over_tcp: bool,
 }
 
 /// The middle value (the upper one of an even count); None if empty.
@@ -592,6 +602,7 @@ impl Play {
         );
         let settle_rates = std::mem::take(&mut self.settle_rates);
         let settle_intervals = std::mem::take(&mut self.settle_intervals);
+        let led = std::mem::take(&mut self.led);
         *self = Play {
             started,
             prev_tcp,
@@ -600,6 +611,7 @@ impl Play {
             send_whole,
             settle_rates,
             settle_intervals,
+            led,
             base: Some(ports.to_vec()),
             prev: Some(ports.to_vec()),
             ..Play::default()
@@ -674,6 +686,30 @@ impl Play {
                 .all(|sent| sent.saturating_mul(QUIET_SENDING) >= usual)
     }
 
+    /// Note the port that carried the most updates in this reading
+    /// (`delta`). True if a game over TCP has moved to a connection it
+    /// hadn't used before: a zone loading. Path of Exile 2 (2026-12-13, 7
+    /// sessions, 2.7 hours) did that 2 to 13 times a session, with 20 to
+    /// 60 KB of the zone and a gap of 0.3 to 1.6 s in that reading or the
+    /// one either side of it. Leaving those out (and a download the
+    /// megabyte rule catches) took its seconds with a gap of 100 ms or
+    /// more from 115 to 38, all under 300 ms. A UDP game's new port is a
+    /// relay or server move, which players feel, so it stays play.
+    fn moved(&mut self, delta: &[(u16, bpf_intf::port_rx)], over_tcp: bool) -> bool {
+        let Some((port, _)) = delta
+            .iter()
+            .filter(|(_, r)| r.updates > 0)
+            .max_by_key(|(_, r)| r.updates)
+        else {
+            return false;
+        };
+        if self.led.contains(port) {
+            return false;
+        }
+        self.led.push(*port);
+        over_tcp && self.led.len() > 1
+    }
+
     /// One reading: the meter's per-port statistics, which reading of the
     /// meter it was (`reading`, for each port's longest gap in it), and the
     /// game's own TCP received and UDP packets sent so far. Returns the gap
@@ -712,7 +748,9 @@ impl Play {
             // for the state check in play's first seconds. A load or the
             // state arriving in this minute is a reading or two of sixty,
             // so the median is play's.
-            if let Some(d) = Gaps::match_flows(&since(ports, &prev)).filter(|d| d.updates > 0) {
+            let delta = since(ports, &prev);
+            self.moved(&delta, game.over_tcp);
+            if let Some(d) = Gaps::match_flows(&delta).filter(|d| d.updates > 0) {
                 self.settle_rates.push(d.updates);
                 if let Some(ms) = d.quantile_ms(0.5) {
                     self.settle_intervals.push(ms);
@@ -721,6 +759,7 @@ impl Play {
             return Gaps::match_flows(ports);
         }
         let delta = since(ports, &prev);
+        let zone = self.moved(&delta, game.over_tcp);
         let gaps = Gaps::match_flows(&delta);
         let learned = self.rates.len() >= LEARN;
         let usual_now = gaps
@@ -744,7 +783,9 @@ impl Play {
         //   or two, against at most 86, 12 ms or more apart, in the
         //   busiest play. A server catching up after a hiccup doesn't look
         //   like this: its queued packets arrive back to back, one update
-        //   to the meter.
+        //   to the meter;
+        // - a game over TCP moving to a connection it hasn't used before:
+        //   a zone loading (see `moved`).
         let sent_now = sent.unwrap_or(0);
         let updates_now = gaps.as_ref().map_or(0, |d| d.updates);
         self.unanswered = if sent_now > 0 && updates_now == 0 {
@@ -759,9 +800,11 @@ impl Play {
         let big_tcp = tcp.is_some_and(|d| d >= LOADING_BYTES) && !(learned && usual_now);
         let state = gaps.as_ref().is_some_and(|d| self.state_arriving(d));
         let lost = self.unanswered >= SILENT_READINGS;
-        let burst = quiet || big_tcp || state || lost;
-        if state {
-            // the quiet before the state often ends in the reading before
+        let burst = quiet || big_tcp || state || lost || zone;
+        if state || zone {
+            // the quiet before the state often ends in the reading before,
+            // and the old zone's last data and gap come on the old
+            // connection
             if let Some(last) = self.readings.last_mut() {
                 last.loading = true;
             }
@@ -1158,7 +1201,11 @@ mod tests {
     /// A game port's cumulative meter readings, a second at a time, and
     /// the game's own TCP received.
     struct Port {
+        port: u16,
         r: bpf_intf::port_rx,
+        /// Ports the game used before this one, as the meter still has
+        /// them.
+        old: PortReadings,
         reading: u32,
         tcp: u64,
         /// UDP packets the game has sent.
@@ -1167,20 +1214,23 @@ mod tests {
         /// if not the usual 16 ms.
         send_stalls: u64,
         send_max_ns: std::cell::Cell<Option<u64>>,
-        /// Whether the meter times the game's sending: only UDP's.
-        sends_timed: bool,
+        /// A game over TCP: it sends no UDP, and nothing times its
+        /// sending (the meter times UDP's).
+        over_tcp: bool,
     }
 
     impl Port {
         fn new() -> Self {
             Port {
+                port: 27015,
                 r: bpf_intf::port_rx::default(),
+                old: Vec::new(),
                 reading: 0,
                 tcp: 0,
                 tx: 0,
                 send_stalls: 0,
                 send_max_ns: std::cell::Cell::new(None),
-                sends_timed: true,
+                over_tcp: false,
             }
         }
 
@@ -1189,20 +1239,31 @@ mod tests {
                 tcp_rx: Some(self.tcp),
                 udp_tx: Some(self.tx),
                 // the game's sending this reading: stalls so far, longest
-                send: self.sends_timed.then(|| {
+                send: (!self.over_tcp).then(|| {
                     (
                         self.send_stalls,
                         self.send_max_ns.take().unwrap_or(16_000_000),
                     )
                 }),
+                over_tcp: self.over_tcp,
             }
         }
 
         /// The next reading: ports as the meter has them, its number.
         fn next(&mut self) -> (PortReadings, u32) {
-            let out = (vec![(27015, self.r)], self.reading);
+            let mut ports = self.old.clone();
+            ports.push((self.port, self.r));
+            let out = (ports, self.reading);
             self.reading += 1;
             out
+        }
+
+        /// The game moves to local port `port`, which counts from zero; the
+        /// old one stays in the meter's map.
+        fn connect(&mut self, port: u16) {
+            self.old.push((self.port, self.r));
+            self.port = port;
+            self.r = bpf_intf::port_rx::default();
         }
 
         fn gap(&mut self, ns: u64) {
@@ -1220,7 +1281,9 @@ mod tests {
             self.r.pkts += u64::from(n) * split;
             self.r.updates += u64::from(n);
             // the game sends as it plays
-            self.tx += 64;
+            if !self.over_tcp {
+                self.tx += 64;
+            }
             self.r.hist[ms] += n;
             self.gap(ms as u64 * 1_000_000);
             let (ports, reading) = self.next();
@@ -1543,7 +1606,7 @@ mod tests {
     fn a_game_whose_sending_isnt_timed_says_nothing_about_it() {
         // Path of Exile 2 talks TCP, about 30 messages a second
         let mut port = Port::new();
-        port.sends_timed = false;
+        port.over_tcp = true;
         let mut p = Play::default();
         p.start();
         for _ in 0..55 {
@@ -1994,5 +2057,87 @@ mod tests {
         port.second(&mut p, 64, 15, 1);
         port.back_after(&mut p, 2_500);
         assert_eq!(p.outage_now, None);
+    }
+
+    /// Path of Exile 2 in a zone: about 30 messages a second, settled.
+    fn in_a_zone(port: &mut Port) -> Play {
+        port.over_tcp = true;
+        let mut p = Play::default();
+        p.start();
+        for _ in 0..55 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        port.settle(&mut p);
+        for _ in 0..120 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        p
+    }
+
+    /// The next zone: the old one's last data and a gap on its connection,
+    /// then a new connection whose first second has a longer one (Path of
+    /// Exile 2, 2026-12-13 22:41: 60 KB and 325 ms, then 904 ms).
+    fn next_zone(port: &mut Port, p: &mut Play, to: u16) {
+        port.tcp += 60_000;
+        port.after_quiet(p, 325, 19, 33, 1);
+        port.connect(to);
+        port.after_quiet(p, 904, 3, 33, 1);
+    }
+
+    #[test]
+    fn a_tcp_game_on_a_new_connection_is_loading_a_zone() {
+        let mut port = Port::new();
+        let mut p = in_a_zone(&mut port);
+        next_zone(&mut port, &mut p, 40_002);
+        for _ in 0..120 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        // a gap mid-zone is play
+        port.after_quiet(&mut p, 150, 29, 33, 1);
+        for _ in 0..60 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        let g = port.silent(&mut p).unwrap();
+        assert_eq!(g.stalls, 1, "{g:?}");
+        assert_eq!(g.max_gap_ns, 150_000_000, "{g:?}");
+    }
+
+    #[test]
+    fn a_tcp_game_back_on_a_connection_it_used_isnt_loading() {
+        // only a connection new to the match is a zone
+        let mut port = Port::new();
+        let mut p = in_a_zone(&mut port);
+        next_zone(&mut port, &mut p, 40_002);
+        for _ in 0..60 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        // the first connection takes the lead again, with a gap
+        let (first, r) = port.old.remove(0);
+        port.connect(first);
+        port.r = r;
+        port.after_quiet(&mut p, 200, 29, 33, 1);
+        for _ in 0..60 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        let g = port.silent(&mut p).unwrap();
+        assert_eq!(g.stalls, 1, "{g:?}");
+        assert_eq!(g.max_gap_ns, 200_000_000, "{g:?}");
+    }
+
+    #[test]
+    fn a_udp_game_on_a_new_port_is_still_play() {
+        // Deadlock moving to another relay: a new local port, and the gap
+        // the move cost is felt
+        let mut port = Port::new();
+        let mut p = playing(&mut port);
+        port.connect(27_016);
+        port.after_quiet(&mut p, 120, 50, 15, 1);
+        let mut g = None;
+        for _ in 0..20 {
+            g = port.second(&mut p, 64, 15, 1);
+        }
+        let g = g.unwrap();
+        assert_eq!(g.stalls, 1, "{g:?}");
+        assert_eq!(g.max_gap_ns, 120_000_000, "{g:?}");
     }
 }

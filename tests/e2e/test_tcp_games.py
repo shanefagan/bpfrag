@@ -4,6 +4,7 @@ their traffic looks like a multiplayer game's, and only then."""
 
 import csv
 import re
+import signal
 import statistics
 import subprocess
 import sys
@@ -79,6 +80,23 @@ def test_a_tcp_games_hiccup_is_a_stall(rig, daemon):
     game.exit()
     health = daemon.health("fakemmo")
     assert health["stalls"] == 2, health["line"]
+    assert 250 <= health["longest_ms"] < 450, health["line"]
+
+
+def test_a_tcp_games_zone_change_is_loading(rig, daemon):
+    """Path of Exile 2 opens a new connection for each zone it loads, with
+    gaps of up to a second and a half around it: loading, not stalls. A
+    hiccup in the next zone is still one."""
+    game = rig.tcp_game(20)
+    daemon.wait_for("Match detected: fakemmo", timeout=30)
+    time.sleep(72)  # play counts from a minute in
+    game.proc.send_signal(signal.SIGUSR1)  # the next zone: 0.4 s, then 0.6 s
+    time.sleep(10)
+    game.freeze(0.3)
+    time.sleep(10)  # past the last five seconds, left out as the match's end
+    game.exit()
+    health = daemon.health("fakemmo")
+    assert health["stalls"] == 1, health["line"]
     assert 250 <= health["longest_ms"] < 450, health["line"]
 
 

@@ -224,8 +224,12 @@ Path of Exile 2: receive gaps half ≤33 ms, 99% ≤41 ms, longest 212 ms, 1 sta
 
 A stall is counted as for UDP: nothing for 100 ms to 2 s, then the usual
 rate again. Longer quiet (a town, a loading screen, where a game sends a
-message or two a second) isn't one. Receives within 4 ms of each other
-count as one. With `[capture] timeline = true` its timeline says "over
+message or two a second) isn't one. From 0.19.2 a zone change is loading,
+left out like a UDP game's mid-match loads: the second in which the
+connection carrying most of the game's messages is one it hasn't used
+before, the second before it, and on until the usual rate is back. Path of
+Exile 2 opens a connection for each zone, with a gap of up to 1.6 s as it
+loads. Receives within 4 ms of each other count as one. With `[capture] timeline = true` its timeline says "over
 TCP" in its first line and has the same columns, plus the game's TCP
 messages and retransmissions each second; `docs/scripts/graphs.py` lists
 such timelines but leaves them out of its graphs, and `matches.py` gives
