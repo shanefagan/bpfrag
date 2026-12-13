@@ -852,6 +852,10 @@ impl Play {
     /// longest gap: play, loading left out; before there's play, the whole
     /// match, as for the gaps.
     fn send(&self) -> Option<SendSummary> {
+        // Nothing to say where the game's sending was never timed: the
+        // meter times UDP sends, and a TCP game has none (Path of Exile 2's
+        // line on 2026-12-13 said "longest gap 0 ms, 0 stalls").
+        self.send_whole?;
         let Some(upto) = self.upto else {
             return self.send_whole;
         };
@@ -1163,6 +1167,8 @@ mod tests {
         /// if not the usual 16 ms.
         send_stalls: u64,
         send_max_ns: std::cell::Cell<Option<u64>>,
+        /// Whether the meter times the game's sending: only UDP's.
+        sends_timed: bool,
     }
 
     impl Port {
@@ -1174,6 +1180,7 @@ mod tests {
                 tx: 0,
                 send_stalls: 0,
                 send_max_ns: std::cell::Cell::new(None),
+                sends_timed: true,
             }
         }
 
@@ -1182,10 +1189,12 @@ mod tests {
                 tcp_rx: Some(self.tcp),
                 udp_tx: Some(self.tx),
                 // the game's sending this reading: stalls so far, longest
-                send: Some((
-                    self.send_stalls,
-                    self.send_max_ns.take().unwrap_or(16_000_000),
-                )),
+                send: self.sends_timed.then(|| {
+                    (
+                        self.send_stalls,
+                        self.send_max_ns.take().unwrap_or(16_000_000),
+                    )
+                }),
             }
         }
 
@@ -1528,6 +1537,25 @@ mod tests {
         let s = p.send().unwrap();
         assert_eq!(s.stalls, 1, "{s:?}");
         assert_eq!(s.longest_ms, 400.0, "{s:?}");
+    }
+
+    #[test]
+    fn a_game_whose_sending_isnt_timed_says_nothing_about_it() {
+        // Path of Exile 2 talks TCP, about 30 messages a second
+        let mut port = Port::new();
+        port.sends_timed = false;
+        let mut p = Play::default();
+        p.start();
+        for _ in 0..55 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        let (ports, _) = port.next();
+        p.settle(&ports);
+        for _ in 0..120 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        port.silent(&mut p);
+        assert!(p.send().is_none(), "{:?}", p.send());
     }
 
     #[test]
