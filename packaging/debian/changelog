@@ -1,3 +1,9 @@
+bpfrag (0.19.2-1) unstable; urgency=medium
+
+  * TCP games: zone changes count as loading; untimed sending left out.
+
+ -- Shane Fagan <shane@performativenonsense.com>  Sun, 13 Dec 2026 23:48:29 +0000
+
 bpfrag (0.19.1-1) unstable; urgency=medium
 
   * Don't count a reused port's idle time as an outage stall.
