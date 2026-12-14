@@ -855,6 +855,18 @@ impl<'a> Tuner<'a> {
                     t.event(format!("nothing from the server for {d:.0} s"));
                 }
             }
+            let between = (s.transport == Transport::Tcp)
+                .then(|| self.health.between(self.det_clock.0, dt, x.tcp_rx_msgs))
+                .flatten();
+            if let Some(d) = between {
+                info!(
+                    "{}: nothing from its servers for {d:.0} s; receiving again",
+                    s.name
+                );
+                if let Some(t) = self.timeline.as_mut() {
+                    t.event(format!("nothing from its servers for {d:.0} s"));
+                }
+            }
         }
         let retrans =
             (s.transport == Transport::Tcp && self.tcp_retrans_counted && self.timeline.is_some())

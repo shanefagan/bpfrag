@@ -186,9 +186,9 @@ class Health(dict):
 
     The one place that knows the line's wording. Keys: p50_ms, p99_ms,
     longest_ms, stalls, jitter_us, send_longest_ms, send_stalls,
-    tcp_retransmits (those present in the line), and `line`, the text
-    itself. A game that talks TCP has "receive gaps" where a UDP one has
-    "packet gaps".
+    tcp_retransmits, lost_servers_s (those present in the line), and
+    `line`, the text itself. A game that talks TCP has "receive gaps" where
+    a UDP one has "packet gaps".
     """
 
     FIELDS = (
@@ -199,6 +199,7 @@ class Health(dict):
         ("jitter_us", r"jitter (\d+) µs"),
         ("send_longest_ms", r"own sending: longest gap (\d+) ms"),
         ("send_stalls", r"own sending: longest gap \d+ ms, (\d+) stalls?"),
+        ("lost_servers_s", r"nothing from its servers for (\d+) s once"),
     )
 
     @property

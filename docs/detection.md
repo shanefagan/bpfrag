@@ -229,7 +229,21 @@ left out like a UDP game's mid-match loads: the second in which the
 connection carrying most of the game's messages is one it hasn't used
 before, the second before it, and on until the usual rate is back. Path of
 Exile 2 opens a connection for each zone, with a gap of up to 1.6 s as it
-loads. Receives within 4 ms of each other count as one. With `[capture] timeline = true` its timeline says "over
+loads. Receives within 4 ms of each other count as one.
+
+Losing its servers often falls between connections, where no gap can see
+it: the connection drops, nothing at all comes for a second or more, and
+the game logs in again on new ones (Path of Exile 2 twice on 2026-12-14,
+its servers under load, 4 s each). Or one connection goes quiet for
+longer than a stall and comes back (3 and 4 s on 2026-12-15, the game's
+own data still acknowledged). From 0.19.3 bpfrag counts a stretch under a
+quarter of the game's usual receives that has a whole second with nothing
+in it, once it receives at the usual rate again: it logs "nothing from
+its servers for 4 s; receiving again", and the health line says how many
+times and the longest. Moving zone never left a whole second with nothing
+in over 200 zone changes.
+
+With `[capture] timeline = true` its timeline says "over
 TCP" in its first line and has the same columns, plus the game's TCP
 messages and retransmissions each second; `docs/scripts/graphs.py` lists
 such timelines but leaves them out of its graphs, and `matches.py` gives

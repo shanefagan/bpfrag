@@ -100,6 +100,21 @@ def test_a_tcp_games_zone_change_is_loading(rig, daemon):
     assert 250 <= health["longest_ms"] < 450, health["line"]
 
 
+def test_a_tcp_game_losing_its_servers_is_counted(rig, daemon):
+    """Path of Exile 2 lost its servers twice on 2026-12-14: nothing on any
+    connection for seconds, then new ones. No connection's gap covers it,
+    so it's counted on its own, as UDP games' lost connections are."""
+    game = rig.tcp_game(20)
+    daemon.wait_for("Match detected: fakemmo", timeout=30)
+    time.sleep(20)  # the usual rate learned
+    game.proc.send_signal(signal.SIGUSR2)  # 3 s without the server
+    daemon.wait_for(r"fakemmo: nothing from its servers for [345] s; receiving again", timeout=15)
+    time.sleep(5)
+    game.exit()
+    health = daemon.health("fakemmo")
+    assert 3 <= health.get("lost_servers_s", 0) <= 5, health["line"]
+
+
 def test_a_tcp_games_lost_segments_are_counted(rig, daemon):
     """Nothing comes back from the server for a second and a half (its
     route to the game is a black hole), so what the game sent goes

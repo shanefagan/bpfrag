@@ -3,17 +3,24 @@
 # messages a second to the server's port 27016, echoed back. SIGUSR1 moves
 # it to the next zone as Path of Exile 2 does: a pause and the old zone's
 # last data on the old connection, then a new connection that pauses again
-# while the zone loads.
+# while the zone loads. SIGUSR2 loses the server as it did on 2026-12-14:
+# the connection gone, nothing for three seconds, then a new one.
 #   tcpgame.py RATE
 import os, signal, socket, sys, time
 rate = float(sys.argv[1])
 dest = os.environ.get("DEST", "10.99.0.2")
 zone = False
+lost = False
 
 
 def next_zone(*_):
     global zone
     zone = True
+
+
+def lose_server(*_):
+    global lost
+    lost = True
 
 
 def connect():
@@ -30,6 +37,7 @@ def echo(c):
 
 
 signal.signal(signal.SIGUSR1, next_zone)
+signal.signal(signal.SIGUSR2, lose_server)
 s = connect()
 nxt = time.monotonic()
 while True:
@@ -44,6 +52,12 @@ while True:
         for _ in range(2):
             echo(s)
         time.sleep(0.6)
+        nxt = time.monotonic()
+    if lost:
+        lost = False
+        s.close()
+        time.sleep(3)
+        s = connect()
         nxt = time.monotonic()
     echo(s)
     nxt += 1.0 / rate

@@ -276,7 +276,8 @@ pub struct Health {
     pub server_changes: u32,
     /// Times nothing came from the server for seconds while the game kept
     /// sending, until it came back (a lost connection the game got back),
-    /// and the longest, in seconds.
+    /// and the longest, in seconds. For a game over TCP, times it had next
+    /// to nothing from its servers, however much it sent.
     #[serde(default)]
     pub silences: u32,
     #[serde(default)]
@@ -356,18 +357,30 @@ impl Health {
             1 => s += "; the game's server changed once",
             n => s += &format!("; the game's server changed {n} times"),
         }
-        match self.silences {
-            0 => {}
-            1 => {
+        match (self.silences, self.tcp.is_some()) {
+            (0, _) => {}
+            (1, false) => {
                 s += &format!(
                     "; nothing from the server for {:.0} s once, while the game kept sending",
                     self.silence_longest_secs
                 )
             }
-            n => {
+            (n, false) => {
                 s += &format!(
                     "; nothing from the server {n} times while the game kept sending, \
                      longest {:.0} s",
+                    self.silence_longest_secs
+                )
+            }
+            (1, true) => {
+                s += &format!(
+                    "; nothing from its servers for {:.0} s once",
+                    self.silence_longest_secs
+                )
+            }
+            (n, true) => {
+                s += &format!(
+                    "; nothing from its servers {n} times, longest {:.0} s",
                     self.silence_longest_secs
                 )
             }
@@ -425,6 +438,10 @@ pub struct Tracker {
     /// Lost connections, and the game's UDP counts at the last reading.
     silence: silence::Silence,
     udp_prev: Option<(u64, u64)>,
+    /// A game over TCP's lost connections, and its receives so far at the
+    /// last reading.
+    between: silence::Between,
+    tcp_prev: Option<u64>,
 }
 
 /// Seconds after a match starts before its gaps count. Loading a map
@@ -1034,6 +1051,8 @@ impl Tracker {
         self.servers = Servers::default();
         self.silence = silence::Silence::default();
         self.udp_prev = None;
+        self.between = silence::Between::default();
+        self.tcp_prev = None;
         self.play.start();
         self.watch(ifaces);
     }
@@ -1091,8 +1110,8 @@ impl Tracker {
             squeezed: sys.squeezed,
             rx_queue: self.rx_queue.clone(),
             server_changes: self.servers.changes(),
-            silences: self.silence.count(),
-            silence_longest_secs: self.silence.longest(),
+            silences: self.silences().0,
+            silence_longest_secs: self.silences().1,
             ..Default::default()
         });
     }
@@ -1124,11 +1143,37 @@ impl Tracker {
         let tx = (udp.0 - tx0) as f64 / dt;
         let rx = (udp.1 - rx0) as f64 / dt;
         let d = self.silence.step(now, tx, rx, outside_rx);
+        let (n, longest) = self.silences();
         if let Some(h) = self.latest.as_mut() {
-            h.silences = self.silence.count();
-            h.silence_longest_secs = self.silence.longest();
+            h.silences = n;
+            h.silence_longest_secs = longest;
         }
         d
+    }
+
+    /// One reading of a game over TCP's receives so far (`rx`), `dt`
+    /// seconds after the last. Returns how long it had next to nothing
+    /// from its servers when they come back ([`silence::Between`]).
+    pub fn between(&mut self, now: f64, dt: f64, rx: u64) -> Option<f64> {
+        self.base?;
+        let dt = dt.max(0.001);
+        let prev = self.tcp_prev.replace(rx);
+        let p = prev.filter(|p| *p <= rx)?;
+        let d = self.between.step(now, (rx - p) as f64 / dt);
+        let (n, longest) = self.silences();
+        if let Some(h) = self.latest.as_mut() {
+            h.silences = n;
+            h.silence_longest_secs = longest;
+        }
+        d
+    }
+
+    /// Lost connections so far, UDP's and TCP's, and the longest.
+    fn silences(&self) -> (u32, f64) {
+        (
+            self.silence.count() + self.between.count(),
+            self.silence.longest().max(self.between.longest()),
+        )
     }
 
     /// One reading of packets per peer (`game_peers`), `dt` seconds after
@@ -1172,12 +1217,15 @@ impl Tracker {
         self.play = Play::default();
         let changes = self.servers.changes();
         self.servers = Servers::default();
-        let silence = std::mem::take(&mut self.silence);
+        let (silences, longest) = self.silences();
+        self.silence = silence::Silence::default();
         self.udp_prev = None;
+        self.between = silence::Between::default();
+        self.tcp_prev = None;
         self.latest.take().map(|mut h| {
             h.server_changes = changes;
-            h.silences = silence.count();
-            h.silence_longest_secs = silence.longest();
+            h.silences = silences;
+            h.silence_longest_secs = longest;
             h
         })
     }
@@ -1447,6 +1495,49 @@ mod tests {
             "{}",
             h.summary()
         );
+    }
+
+    #[test]
+    fn a_tcp_games_line_says_when_it_lost_its_servers() {
+        // it may stop sending too, so not "while the game kept sending"
+        let mut h = Health {
+            tcp: Some("for 1h08m08s".into()),
+            silences: 1,
+            silence_longest_secs: 4.0,
+            ..Default::default()
+        };
+        assert!(
+            h.summary()
+                .contains("; nothing from its servers for 4 s once; "),
+            "{}",
+            h.summary()
+        );
+        h.silences = 2;
+        assert!(
+            h.summary()
+                .contains("; nothing from its servers 2 times, longest 4 s; "),
+            "{}",
+            h.summary()
+        );
+    }
+
+    #[test]
+    fn a_tcp_game_losing_its_servers_is_counted() {
+        // Path of Exile 2, 2026-12-14 16:28, after a minute at 30 receives
+        // a second: nothing for two seconds, a trickle, nothing, the zone
+        let mut t = Tracker::default();
+        t.start(4242, &[]);
+        let mut rx = 0;
+        let mut now = 0.0;
+        let mut back = vec![];
+        let rates = std::iter::repeat_n(30, 60).chain([36, 0, 0, 4, 0, 10, 23, 31, 30]);
+        for r in rates {
+            rx += r;
+            now += 1.0;
+            back.extend(t.between(now, 1.0, rx));
+        }
+        assert_eq!(back, vec![4.0]);
+        assert_eq!(t.silences(), (1, 4.0));
     }
 
     #[test]
