@@ -820,14 +820,16 @@ impl<'a> Tuner<'a> {
             self.health.settle(&ports);
         }
         let game = samples.iter().find(|x| x.tgid == s.tgid);
+        let over_tcp = s.transport == Transport::Tcp;
+        let send = send_reading(&sends, &ports, reading, over_tcp);
         self.health.update(
             &ports,
             reading,
             crate::health::Game {
                 tcp_rx: game.map(|x| x.tcp_rx_bytes),
                 udp_tx: game.map(|x| x.tx_pkts),
-                send: send_reading(&sends, &ports, reading),
-                over_tcp: s.transport == Transport::Tcp,
+                send,
+                over_tcp,
             },
         );
         if let Some(d) = self.health.outage() {
@@ -866,7 +868,7 @@ impl<'a> Tuner<'a> {
                 server: self.health.server(),
                 peers: self.health.active_peers(),
                 reading: Some(reading),
-                send: send_reading(&sends, &ports, reading),
+                send,
                 tcp_retransmits: retrans,
             };
             if let Err(e) = t.row(&row) {
@@ -1910,12 +1912,19 @@ fn tier_name(t: Tier) -> String {
 /// and the longest gap in `reading` on any. Only ports the arrival meter
 /// has heard from outside on count: the game also sends to its own menu
 /// server over loopback, and that going quiet isn't the match. None if it
-/// hasn't sent.
+/// hasn't sent, and for a game over TCP: the meter times UDP, and the
+/// little UDP such a game sends isn't its play (Path of Exile 2 looks a
+/// name up every ten minutes or so, which put "the game's own sending:
+/// longest gap 0 ms, 0 stalls" back in its line on 2026-12-14).
 fn send_reading(
     sends: &[(u16, bpf_intf::port_tx)],
     ports: &[(u16, bpf_intf::port_rx)],
     reading: u32,
+    over_tcp: bool,
 ) -> Option<(u64, u64)> {
+    if over_tcp {
+        return None;
+    }
     let mine: Vec<&bpf_intf::port_tx> = sends
         .iter()
         .filter(|(p, _)| ports.iter().any(|(q, r)| q == p && r.pkts > 0))
@@ -1956,12 +1965,34 @@ mod tests {
         let sends = [(40000, tx(1, 30_000_000)), (50000, tx(4, 900_000_000))];
         let ports = [(40000, rx)];
         assert_eq!(
-            send_reading(&sends, &ports, 7),
+            send_reading(&sends, &ports, 7, false),
             Some((1, 30_000_000)),
             "the menu port's stalls and long gap are left out"
         );
         // nothing from outside yet: nothing to report
-        assert_eq!(send_reading(&sends, &[], 7), None);
+        assert_eq!(send_reading(&sends, &[], 7, false), None);
+    }
+
+    #[test]
+    fn a_tcp_games_lookups_arent_its_sending() {
+        // Path of Exile 2, 2026-12-14: two UDP packets out and two back
+        // every ten minutes or so, a name looked up
+        let sends = [(
+            41000,
+            bpf_intf::port_tx {
+                reading: 7,
+                ..Default::default()
+            },
+        )];
+        let ports = [(
+            41000,
+            bpf_intf::port_rx {
+                pkts: 2,
+                ..Default::default()
+            },
+        )];
+        assert_eq!(send_reading(&sends, &ports, 7, true), None);
+        assert_eq!(send_reading(&sends, &ports, 7, false), Some((0, 0)));
     }
 
     #[test]
