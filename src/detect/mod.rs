@@ -17,6 +17,12 @@
 //! competitive tier, with none of the UDP logic: it lasts until the game
 //! exits or its TCP goes quiet ([`Detector::end_tcp`]).
 //!
+//! A game streaming client or host (chiaki-ng, Moonlight, Sunshine) sends
+//! or receives video, in packets too big and too uneven for netcode. The
+//! classifier knows them by name ([`classify::Stream`]); their traffic
+//! needs only to be steady both ways, and their matches are held at the
+//! competitive tier.
+//!
 //! The detector is the userspace port of the window/hysteresis logic from
 //! the original bpftune gaming tuner's BPF program, with two structural
 //! changes:
@@ -54,6 +60,7 @@ mod track;
 use std::collections::{HashMap, VecDeque};
 
 use crate::config::{Detect, Tier};
+pub use classify::Stream;
 use classify::Verdict;
 pub use track::{Sample, Window};
 use track::{Track, tick_pps};
@@ -176,6 +183,8 @@ pub struct SessionInfo {
     pub began: f64,
     pub last_seen: f64,
     pub transport: Transport,
+    /// A game stream's client or host, not a game's netcode.
+    pub stream: Option<Stream>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,12 +261,16 @@ struct Watched {
     /// traffic from outside, on the detector's clock.
     since: f64,
     outside_since: Option<f64>,
+    stream: Option<Stream>,
 }
 
-/// A process whose traffic has looked like netcode for long enough to ask
-/// the classifier about.
+/// A process whose traffic has looked like netcode, or like a game stream,
+/// for long enough to ask the classifier about.
 struct Candidate {
     tgid: u32,
+    /// Its traffic looked like netcode; if not, only a streaming app's
+    /// counts.
+    netcode: bool,
     /// Mean packets a second over its history, and the same per direction
     /// (sent, received).
     pps: f64,
@@ -333,6 +346,10 @@ pub struct Detector {
     pending_others: f64,
     /// Games whose menu was set aside for another game, and until when.
     passed_over: HashMap<u32, f64>,
+    /// Processes whose traffic looked like a stream but which aren't
+    /// streaming apps, and until when: asked again only after that, and
+    /// never logged (a browser's video would be every few seconds).
+    not_streams: HashMap<u32, f64>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -359,6 +376,7 @@ impl Detector {
             pending_paths: None,
             pending_others: 0.0,
             passed_over: HashMap::new(),
+            not_streams: HashMap::new(),
         }
     }
 
@@ -550,13 +568,26 @@ impl Detector {
             } else {
                 0
             };
-            if t.steady >= cfg.steady_windows && Some(tgid) != current {
+            t.stream_steady = if t.looks_like_stream(cfg) {
+                t.stream_steady + 1
+            } else {
+                0
+            };
+            let netcode = t.steady >= cfg.steady_windows;
+            let stream = t.stream_steady >= cfg.steady_windows
+                && self
+                    .not_streams
+                    .get(&tgid)
+                    .is_none_or(|until| *until <= now);
+            if (netcode || stream) && Some(tgid) != current {
+                let windows = if netcode { t.steady } else { t.stream_steady };
                 candidates.push(Candidate {
                     tgid,
+                    netcode,
                     pps: t.smooth(),
                     dirs: t.smooth_dirs(),
                     ifindex: t.ifindex,
-                    began: now - f64::from(t.steady) * dt,
+                    began: now - f64::from(windows) * dt,
                 });
             }
         }
@@ -583,6 +614,7 @@ impl Detector {
             return actions;
         }
         self.passed_over.retain(|_, until| *until > now);
+        self.not_streams.retain(|_, until| *until > now);
         for c in candidates {
             let tgid = c.tgid;
             if self.ignored.contains_key(&tgid) || self.passed_over.contains_key(&tgid) {
@@ -590,6 +622,16 @@ impl Detector {
             }
             let (verdict, name) = procs.verdict(tgid);
             let excluded = matches!(verdict, Verdict::Excluded(_));
+            let (verdict, stream) = match verdict {
+                Verdict::Stream(role, reason) => (Verdict::Game(reason), Some(role)),
+                // Big packets or uneven ones: only a streaming app's count,
+                // and the rest isn't worth a line in the log.
+                _ if !c.netcode => {
+                    self.not_streams.insert(tgid, now + IGNORE_SECS);
+                    continue;
+                }
+                v => (v, None),
+            };
             match verdict {
                 Verdict::Game(reason) if self.check_paths => {
                     if let Some(old) = self.watched.take() {
@@ -606,6 +648,7 @@ impl Detector {
                         quiet_secs: 0.0,
                         since: c.began,
                         outside_since: None,
+                        stream,
                     });
                     actions.push(Action::Watch {
                         tgid,
@@ -615,11 +658,12 @@ impl Detector {
                     break;
                 }
                 Verdict::Game(reason) => {
-                    actions.push(
-                        self.start(now, c.began, tgid, name, reason, c.pps, c.dirs, c.ifindex),
-                    );
+                    actions.push(self.start(
+                        now, c.began, tgid, name, reason, c.pps, c.dirs, c.ifindex, stream,
+                    ));
                     break;
                 }
+                Verdict::Stream(..) => unreachable!("taken as a game above"),
                 Verdict::NotGame(reason) | Verdict::Excluded(reason) => {
                     // Don't re-ask the classifier every second.
                     self.ignored.insert(tgid, now + IGNORE_SECS);
@@ -647,8 +691,14 @@ impl Detector {
         pps: f64,
         (tx_pps, rx_pps): (f64, f64),
         ifindex: u32,
+        stream: Option<Stream>,
     ) -> Action {
+        // A stream's packet rate is the video's, nothing like a tick rate:
+        // held at competitive, as a TCP game is.
         let tier = self.cfg.pin_tier.unwrap_or_else(|| {
+            if stream.is_some() {
+                return Tier::Competitive;
+            }
             let rate = self
                 .tracks
                 .get(&tgid)
@@ -669,6 +719,7 @@ impl Detector {
             began,
             last_seen: now,
             transport: Transport::Udp,
+            stream,
         };
         self.paths.clear();
         self.session = Some(Session {
@@ -754,7 +805,11 @@ impl Detector {
                 Where::Unknown => {
                     w.windows >= UNSEEN_WINDOWS
                         && t.recent_min(UNSEEN_WINDOWS as usize) >= self.cfg.min_pps as f64
-                        && t.looks_like_netcode(&self.cfg)
+                        && if w.stream.is_some() {
+                            t.looks_like_stream(&self.cfg)
+                        } else {
+                            t.looks_like_netcode(&self.cfg)
+                        }
                 }
                 // some from outside, but less than over loopback
                 Where::Outside => false,
@@ -790,7 +845,9 @@ impl Detector {
         let pps = t.smooth();
         let dirs = t.smooth_dirs();
         let ifindex = t.ifindex;
-        vec![self.start(now, began, tgid, w.name, w.reason, pps, dirs, ifindex)]
+        vec![self.start(
+            now, began, tgid, w.name, w.reason, pps, dirs, ifindex, w.stream,
+        )]
     }
 
     /// Close the session, handing its final state to the caller.
@@ -836,6 +893,7 @@ impl Detector {
             if sess.local_secs >= linger {
                 let secs = sess.local_secs.round();
                 let (name, reason) = (sess.info.name.clone(), sess.info.reason.clone());
+                let stream = sess.info.stream;
                 let mut out: Vec<Action> = self
                     .end(format!(
                         "its traffic stayed on this machine for {secs}s: a menu or a local server"
@@ -852,6 +910,7 @@ impl Detector {
                     quiet_secs: 0.0,
                     since: now,
                     outside_since: None,
+                    stream,
                 });
                 let ifindex = self.tracks.get(&tgid).map_or(0, |t| t.ifindex);
                 out.push(Action::Watch {
@@ -930,7 +989,7 @@ impl Detector {
         if t.recent_min(RESUME_WINDOWS) > self.cfg.idle_pps as f64 {
             sess.quiet_secs = 0.0;
         }
-        if self.cfg.pin_tier.is_some() {
+        if self.cfg.pin_tier.is_some() || sess.info.stream.is_some() {
             return None;
         }
         // The game's traffic isn't arriving from outside right now (back in
@@ -1023,6 +1082,7 @@ impl Detector {
             began,
             last_seen: now,
             transport: Transport::Tcp,
+            stream: None,
         };
         self.paths.clear();
         self.session = Some(Session {

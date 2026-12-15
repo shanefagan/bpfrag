@@ -332,7 +332,7 @@ class Rig:
 
     def up(self):
         w = self.work
-        for name in ("client.py", "server.py", "bulk.py", "tcpgame.py"):
+        for name in ("client.py", "server.py", "bulk.py", "tcpgame.py", "streamclient.py"):
             shutil.copy(PROGRAMS / name, w / name)
         # A process is a game to bpfrag by where its binary lives and what
         # it's called, so the fake ones are python under other names.
@@ -340,7 +340,7 @@ class Rig:
         self.fakemmo = self._alias("steamapps/common/FakeMMO/fakemmo")
         self.apps = {
             n: self._alias(f"apps/{n}")
-            for n in ("Discord", "firefox", "randomd", "steam", "obs")
+            for n in ("Discord", "firefox", "randomd", "steam", "obs", "chiaki")
         }
         # bpftune only has to be running under that name
         self.bpftune = self._alias("apps/bpftune", shutil.which("sleep"))

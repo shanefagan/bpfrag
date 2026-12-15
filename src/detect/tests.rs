@@ -7,6 +7,8 @@ use super::*;
 
 struct FakeProcs {
     games: Vec<u32>,
+    /// Streaming apps, and which end.
+    streams: Vec<(u32, Stream)>,
     excluded: Vec<u32>,
     dead: Vec<u32>,
     /// When each process started, in the simulation's seconds.
@@ -16,7 +18,12 @@ struct FakeProcs {
 
 impl ProcessLookup for FakeProcs {
     fn verdict(&mut self, tgid: u32) -> (Verdict, String) {
-        if self.games.contains(&tgid) {
+        if let Some((_, role)) = self.streams.iter().find(|(t, _)| *t == tgid) {
+            (
+                Verdict::Stream(*role, "test".into()),
+                format!("stream{tgid}"),
+            )
+        } else if self.games.contains(&tgid) {
             (Verdict::Game("test".into()), format!("game{tgid}"))
         } else if self.excluded.contains(&tgid) {
             (Verdict::Excluded("test".into()), format!("proc{tgid}"))
@@ -54,6 +61,7 @@ impl Sim {
             counters: HashMap::new(),
             procs: FakeProcs {
                 games: games.to_vec(),
+                streams: vec![],
                 excluded: vec![],
                 dead: vec![],
                 started: HashMap::new(),
@@ -991,4 +999,81 @@ fn a_tcp_match_hands_over_when_the_game_starts_udp_netcode() {
         (Some(e), Some(s)) => assert!(e < s, "{a:?}"),
         _ => panic!("the TCP match should end and a UDP one start: {a:?}"),
     }
+}
+
+/// chiaki-ng on a PlayStation: video in, 1400-byte packets, uneven as each
+/// frame comes in a burst; the player's input and the stream's feedback
+/// out, small.
+fn video(sim: &mut Sim, tgid: u32, secs: usize) -> Vec<Action> {
+    (0..secs)
+        .flat_map(|i| {
+            let rx = if i % 2 == 0 { 1900 } else { 900 };
+            sim.step(&[(tgid, 120, rx, 1400)])
+        })
+        .collect()
+}
+
+#[test]
+fn a_streaming_client_is_a_match_held_at_competitive() {
+    let mut sim = Sim::with_paths(&[]);
+    sim.procs.streams.push((9, Stream::Client));
+    sim.arrivals = outside(1400.0);
+    let a = video(&mut sim, 9, 8);
+    assert!(
+        has(&a, |x| matches!(x, Action::Watch { tgid: 9, .. })),
+        "{a:?}"
+    );
+    let s = starts(&a);
+    assert_eq!(s.len(), 1, "{a:?}");
+    assert_eq!(s[0].stream, Some(Stream::Client));
+    // 1400 packets a second would be INTENSE for a game
+    assert_eq!(s[0].tier, Tier::Competitive);
+    let a = video(&mut sim, 9, 120);
+    assert!(
+        !has(&a, |x| matches!(
+            x,
+            Action::Retier { .. } | Action::End { .. }
+        )),
+        "{a:?}"
+    );
+    // the stream stops: the match ends as a game's does
+    sim.arrivals = outside(0.0);
+    let a = sim.run(20, &[(9, 0, 0, 0)]);
+    assert!(has(&a, |x| matches!(x, Action::End { .. })), "{a:?}");
+}
+
+#[test]
+fn a_streaming_host_is_a_match_too() {
+    // Sunshine: the video goes out, input and feedback come in
+    let mut sim = Sim::new(&[]);
+    sim.procs.streams.push((5, Stream::Host));
+    let a = sim.run(5, &[(5, 2400, 150, 1300)]);
+    let s = starts(&a);
+    assert_eq!(s.len(), 1, "{a:?}");
+    assert_eq!(s[0].stream, Some(Stream::Host));
+    assert_eq!(s[0].tier, Tier::Competitive);
+}
+
+#[test]
+fn video_from_anything_else_isnt_a_match_or_logged() {
+    // a browser's video, and a game's own big download over UDP: not
+    // netcode, not streaming apps, so not a match and not worth a line
+    let mut sim = Sim::with_paths(&[3]);
+    sim.arrivals = outside(1400.0);
+    let mut a = video(&mut sim, 8, 40);
+    a.extend(video(&mut sim, 3, 40));
+    assert!(starts(&a).is_empty(), "{a:?}");
+    assert!(
+        !has(&a, |x| matches!(
+            x,
+            Action::Ignored { .. } | Action::Watch { .. }
+        )),
+        "{a:?}"
+    );
+    // the game's netcode afterwards is still a match, once the video has
+    // left its history
+    sim.arrivals = outside(64.0);
+    let a = sim.run(15, &[(3, 64, 64, 200)]);
+    assert_eq!(starts(&a).len(), 1, "{a:?}");
+    assert_eq!(starts(&a)[0].stream, None);
 }

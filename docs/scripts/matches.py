@@ -38,6 +38,12 @@ DETECTED_TCP = re.compile(
     r"Match detected: (.+?) \(pid \d+\) talks TCP like a multiplayer game, ~(\d+) sends/s "
     r"and ~(\d+) receives/s -> (\w+) until it stops \[(.*)\]$"
 )
+# a game stream: "Match detected: chiaki (pid 1), a streaming client, at ~2000
+# pkt/s (tx 120, rx 1880) -> COMPETITIVE until it stops [streaming client 'chiaki*']"
+DETECTED_STREAM = re.compile(
+    r"Match detected: (.+?) \(pid \d+\), a streaming (client|host), at ~(\d+) pkt/s .* -> "
+    r"(\w+) until it stops \[(.*)\]$"
+)
 RETRANS = re.compile(r"; (\d+|none) of its own segments sent again")
 RETIER = re.compile(r": traffic now ~\d+ pkt/s .*; (\w+) -> (\w+)$")
 ENDED = re.compile(r"Match ended after (\S+) \((.*)\); settings restored")
@@ -110,6 +116,15 @@ def parse(lines, label):
                 "mode": mode, "version": version, "start_tier": m.group(3),
                 "peak_tier": m.group(3), "start_pps": m.group(2),
                 "reason": m.group(4),
+            }
+        elif m := DETECTED_STREAM.search(line):
+            # transport: "stream-client" or "stream-host"
+            cur = {
+                "label": label, "started": stamp, "game": m.group(1),
+                "transport": f"stream-{m.group(2)}",
+                "mode": mode, "version": version, "start_tier": m.group(4),
+                "peak_tier": m.group(4), "start_pps": m.group(3),
+                "reason": m.group(5),
             }
         elif m := DETECTED_TCP.search(line):
             # start_pps: its sends and receives a second together
@@ -208,12 +223,14 @@ def compare(rows, field, min_minutes):
     """Medians per group (an experiment arm, a label, tuned vs dry-run)."""
     rows = [r for r in rows if num(r, "duration_s") and num(r, "duration_s") >= min_minutes * 60
             and r.get("gap_p99_ms") not in (None, "")]
-    # A TCP game's gaps are between its receives, at its own message rate:
-    # not comparable with a UDP game's packet gaps.
-    tcp = [r for r in rows if r.get("transport") == "tcp"]
-    if tcp and len(tcp) < len(rows):
-        print(f"left out: {len(tcp)} matches of games that talk TCP (compare those on their own)")
-        rows = [r for r in rows if r.get("transport") != "tcp"]
+    # A TCP game's gaps are between its receives, at its own message rate,
+    # and a game stream's between video frames or the player's input: not
+    # comparable with a UDP game's packet gaps.
+    for kind, what in (("tcp", "games that talk TCP"), ("stream", "game streams")):
+        those = [r for r in rows if (r.get("transport") or "").startswith(kind)]
+        if those and len(those) < len(rows):
+            print(f"left out: {len(those)} matches of {what} (compare those on their own)")
+            rows = [r for r in rows if r not in those]
     groups = {}
     for r in rows:
         groups.setdefault(r.get(field) or "(none)", []).append(r)

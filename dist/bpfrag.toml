@@ -34,9 +34,13 @@
 # Native games launched outside Steam/Lutris/Heroic etc. can also be tagged
 # per launch with BPFRAG_GAME=1 in the environment (e.g. Steam launch
 # options: BPFRAG_GAME=1 %command%).
-# allow = ["mynativegame", "Moonlight"]
+# allow = ["mynativegame"]
 # deny = ["some-voip-thing*"]
 # launchers = ["my-launcher"]
+# Game streaming apps, besides chiaki-ng, Moonlight, Steam Link, Parsec
+# (clients) and Sunshine (host): tuned like a game while they stream.
+# stream_clients = ["my-stream-client"]
+# stream_hosts = ["my-stream-host"]
 
 [dscp]
 # class = "CS4"          # RFC 4594 real-time interactive; EF if your router wants it

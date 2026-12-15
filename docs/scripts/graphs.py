@@ -62,7 +62,8 @@ MIN_SEEN = 0.5
 
 # "# bpfrag 0.16.3 (dry run); Deadlock (pid 1) [Steam app 1422450]; experiment: writeback off"
 HEADER = re.compile(
-    r"^# bpfrag (\S+)( \(dry run\))?; (.+?) \(pid (\d+)\)(?: \[.*?\])?( over TCP)?"
+    r"^# bpfrag (\S+)( \(dry run\))?; (.+?) \(pid (\d+)\)(?: \[.*?\])?"
+    r"( over TCP| streaming (?:client|host))?"
     r"(?:; experiment: (?:none|(.+?) (on|off)))?$"
 )
 
@@ -122,9 +123,11 @@ class Match:
         m = HEADER.match(first)
         if not m:
             raise ValueError(f"{path}: not a bpfrag timeline")
-        self.version, dry, self.game, _, tcp, self.setting, self.arm = m.groups()
-        # a game that talks TCP: gaps between its receives, not arrivals
-        self.tcp = tcp is not None
+        self.version, dry, self.game, _, kind, self.setting, self.arm = m.groups()
+        # a game that talks TCP: gaps between its receives, not arrivals; a
+        # game stream: between video frames or the player's input
+        self.tcp = kind == " over TCP"
+        self.stream = kind.strip().replace(" ", "-") if kind and not self.tcp else None
         self.dry_run = dry is not None
         stamp = re.match(r"(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)", self.name)
         self.when = f"{stamp[1]} {stamp[2]}:{stamp[3]}" if stamp else self.name
@@ -662,13 +665,14 @@ def main():
     # A game that talks TCP is listed in the CSV and left out of the graphs:
     # its gaps are between its receives, at its own message rate, so they
     # don't sit on one scale with a UDP game's (and before 0.18.0 its
-    # timeline had no gap figures at all).
+    # timeline had no gap figures at all). So is a game stream, whose gaps
+    # are between video frames or the player's input.
     every = matches
-    matches = [m for m in matches if m.play and not m.tcp]
+    matches = [m for m in matches if m.play and not m.tcp and not m.stream]
     if len(matches) < len(every):
         print(
             f"left out of the graphs: {len(every) - len(matches)} timelines of games that "
-            "talk TCP, or with no gap figures",
+            "talk TCP, of game streams, or with no gap figures",
             file=sys.stderr,
         )
     blind = [m for m in matches if m.seen is not None and m.seen < MIN_SEEN]
@@ -729,7 +733,7 @@ def main():
             [
                 m.when,
                 m.game,
-                "tcp" if m.tcp else "udp",
+                "tcp" if m.tcp else m.stream or "udp",
                 m.version,
                 "yes" if m.dry_run else "",
                 m.setting or "",

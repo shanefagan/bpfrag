@@ -273,6 +273,46 @@ During a UDP match, the game's own TCP traffic is always counted, and the
 match's health line says how much it moved when it's over 1 MB ("the
 game's own TCP: 120 MB"), so a map download during a match shows up.
 
+## Game streaming
+
+From 0.19.3 a game streaming client (the game runs on a console or
+another PC and its picture arrives here as video) or host (the game runs
+here and its picture goes out) is tuned like a game. Their video comes in
+packets of 1,000 bytes and more, unevenly, a burst for each frame, so it
+never passes the netcode checks above; instead the classifier knows them
+by name, before any of its game signals:
+
+| End | Built in | Config |
+|---|---|---|
+| Client | `chiaki*` (chiaki-ng, PlayStation Remote Play), `moonlight`, `steamlink`, `streaming_client` (Steam's Remote Play client), `parsecd` | `[classify] stream_clients` |
+| Host | `sunshine` | `[classify] stream_hosts` |
+
+A streaming app needs only steady traffic both ways for three seconds (25
+packets a second or more, 5 or more each way), and, like a game, most of
+it from outside this machine. Its match is held at the competitive tier
+(a packet rate is a video's bitrate, not a tick rate) and ends as a UDP
+game's does. The log says which end it is:
+
+```
+Match detected: chiaki (pid 4242), a streaming client, at ~2004 pkt/s (tx 120, rx 1884) -> COMPETITIVE until it stops [streaming client 'chiaki*']
+```
+
+What it gets is a game's tier, its packets marked CS4 (a client's are the
+player's input and the stream's feedback; a host's are the video, which
+the Wi-Fi video queue suits), bulk transfers demoted, and the health line.
+For a client the meter times arrivals as for a game, and arrivals within
+4 ms count as one, so its gaps are mostly between video frames and a stall
+is the picture freezing. For a host they are the client's input, and "the
+game's own sending" is the video going out. Its timeline says "streaming
+client" or "streaming host" in its first line, and `graphs.py` and
+`matches.py` keep game streams apart from games.
+
+bpfrag can't do anything for the far end: with a PlayStation on Wi-Fi,
+its link to the access point carries the video, and only the console and
+the access point decide how. A name in your own `[classify] deny` rules a
+streaming app out, as does `BPFRAG_GAME=0` in its environment. Steam
+Remote Play hosting runs inside the Steam client, which isn't tuned.
+
 ## Observing one game: `BPFRAG_OBSERVE=1`
 
 For a game whose traffic isn't known (UDP or TCP, steady or bursty), tag

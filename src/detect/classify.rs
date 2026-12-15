@@ -30,10 +30,31 @@ use super::ProcessLookup;
 use crate::config::Classify;
 use crate::util::first_match;
 
+/// Which end of a game stream a process is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stream {
+    /// The game's picture arrives here (chiaki-ng, Moonlight).
+    Client,
+    /// The game runs here and its picture goes out (Sunshine).
+    Host,
+}
+
+impl std::fmt::Display for Stream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Stream::Client => "streaming client",
+            Stream::Host => "streaming host",
+        })
+    }
+}
+
 /// The classifier's answer, with the signal that decided it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Game(String),
+    /// A game streaming client or host: tuned like a game, though its
+    /// traffic is video, not netcode.
+    Stream(Stream, String),
     /// Ruled out on purpose: a deny list entry or BPFRAG_GAME=0.
     Excluded(String),
     /// No game signals found.
@@ -43,7 +64,10 @@ pub enum Verdict {
 impl Verdict {
     pub fn reason(&self) -> &str {
         match self {
-            Verdict::Game(r) | Verdict::Excluded(r) | Verdict::NotGame(r) => r,
+            Verdict::Game(r)
+            | Verdict::Stream(_, r)
+            | Verdict::Excluded(r)
+            | Verdict::NotGame(r) => r,
         }
     }
 
@@ -51,6 +75,7 @@ impl Verdict {
     pub fn describe(&self) -> String {
         match self {
             Verdict::Game(r) => format!("game: {r}"),
+            Verdict::Stream(_, r) => format!("game stream: {r}"),
             Verdict::Excluded(r) | Verdict::NotGame(r) => format!("not a game: {r}"),
         }
     }
@@ -319,8 +344,12 @@ pub struct Classifier {
     root: std::path::PathBuf,
     allow: Vec<String>,
     deny: Vec<String>,
+    /// The config's own deny entries: these rule out a streaming app too.
+    own_deny: Vec<String>,
     launchers: Vec<String>,
     game_paths: Vec<String>,
+    stream_clients: Vec<String>,
+    stream_hosts: Vec<String>,
 }
 
 const MAX_LINEAGE: usize = 12;
@@ -343,7 +372,10 @@ impl Classifier {
             root: root.as_ref().to_path_buf(),
             allow: cfg.allow.clone(),
             deny: cfg.deny_list(),
+            own_deny: cfg.deny.clone(),
             launchers: cfg.launcher_list(),
+            stream_clients: cfg.stream_client_list(),
+            stream_hosts: cfg.stream_host_list(),
             game_paths: cfg
                 .game_path_list()
                 .iter()
@@ -367,16 +399,27 @@ impl Classifier {
         if p.exe.is_empty() && p.cmdline.is_empty() {
             return Verdict::NotGame("kernel thread".into());
         }
-        if let Some(v) = p.env("BPFRAG_GAME").and_then(truthy) {
-            return if v {
-                Verdict::Game("tagged BPFRAG_GAME=1".into())
-            } else {
-                Verdict::Excluded("tagged BPFRAG_GAME=0".into())
-            };
+        let tagged = p.env("BPFRAG_GAME").and_then(truthy);
+        if tagged == Some(false) {
+            return Verdict::Excluded("tagged BPFRAG_GAME=0".into());
         }
 
         let owned = p.list_names();
         let names: Vec<&str> = owned.iter().map(String::as_str).collect();
+        // Before the game signals: Steam's Remote Play client is launched
+        // by Steam, and Sunshine and Parsec are on the deny list as games.
+        let stream = first_match(&self.stream_clients, &names)
+            .map(|pat| (Stream::Client, pat))
+            .or_else(|| first_match(&self.stream_hosts, &names).map(|pat| (Stream::Host, pat)));
+        if let Some((role, pat)) = stream {
+            if let Some(d) = first_match(&self.own_deny, &names) {
+                return Verdict::Excluded(format!("deny list '{d}'"));
+            }
+            return Verdict::Stream(role, format!("{role} '{pat}'"));
+        }
+        if tagged == Some(true) {
+            return Verdict::Game("tagged BPFRAG_GAME=1".into());
+        }
         if let Some(pat) = first_match(&self.allow, &names) {
             return Verdict::Game(format!("allow list '{pat}'"));
         }
@@ -1014,5 +1057,61 @@ mod tests {
         let age = process_age(&fp.dir, 20).unwrap();
         assert!((age - 7.5).abs() < 0.02, "{age}");
         assert_eq!(process_age(&fp.dir, 999), None);
+    }
+
+    #[test]
+    fn streaming_apps_are_known_by_name() {
+        let fp = FakeProc::new("streams");
+        // chiaki-ng's flatpak, Steam's Remote Play client (its comm cut at
+        // 15 characters, launched by Steam), Sunshine (a "not a game" on
+        // the deny list), and Moonlight tagged BPFRAG_GAME=0
+        fp.add(10, 1, "chiaki", "/app/bin/chiaki", &["chiaki"], &[]);
+        fp.add(11, 1, "steam", "/usr/bin/steam", &["steam"], &[]);
+        fp.add(
+            12,
+            11,
+            "streaming_clien",
+            "/home/u/.steam/ubuntu12_64/streaming_client",
+            &["streaming_client"],
+            &["SteamAppId=0"],
+        );
+        fp.add(13, 1, "sunshine", "/usr/bin/sunshine", &["sunshine"], &[]);
+        fp.add(
+            14,
+            1,
+            "moonlight",
+            "/usr/bin/moonlight",
+            &["moonlight"],
+            &["BPFRAG_GAME=0"],
+        );
+        let c = classifier(&fp);
+        assert_eq!(
+            c.classify(10).0,
+            Verdict::Stream(Stream::Client, "streaming client 'chiaki*'".into())
+        );
+        assert!(matches!(
+            c.classify(12).0,
+            Verdict::Stream(Stream::Client, _)
+        ));
+        assert_eq!(
+            c.classify(13).0,
+            Verdict::Stream(Stream::Host, "streaming host 'sunshine'".into())
+        );
+        assert!(matches!(c.classify(14).0, Verdict::Excluded(_)));
+        // the config's own deny list rules one out
+        let cfg = Classify {
+            deny: vec!["chiaki*".into()],
+            ..Default::default()
+        };
+        let c = Classifier::with_root(&cfg, &fp.dir);
+        assert!(matches!(c.classify(10).0, Verdict::Excluded(_)));
+        // and its own lists add one
+        fp.add(15, 1, "mystream", "/usr/bin/mystream", &["mystream"], &[]);
+        let cfg = Classify {
+            stream_hosts: vec!["mystream".into()],
+            ..Default::default()
+        };
+        let c = Classifier::with_root(&cfg, &fp.dir);
+        assert!(matches!(c.classify(15).0, Verdict::Stream(Stream::Host, _)));
     }
 }

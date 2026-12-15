@@ -14,7 +14,7 @@ mod builtin;
 
 pub use builtin::{
     BPFTUNE_SYSCTLS, BUILTIN_BULK_ALWAYS, BUILTIN_BULK_NEVER, BUILTIN_DENY, BUILTIN_GAME_PATHS,
-    BUILTIN_LAUNCHERS, builtin_profiles,
+    BUILTIN_LAUNCHERS, BUILTIN_STREAM_CLIENTS, BUILTIN_STREAM_HOSTS, builtin_profiles,
 };
 
 use std::collections::BTreeMap;
@@ -187,6 +187,11 @@ pub struct Classify {
     pub launchers: Vec<String>,
     /// Substrings of exe path / cmdline that mean "this lives in a game library".
     pub game_paths: Vec<String>,
+    /// Game streaming clients (chiaki-ng, Moonlight...): the game's picture
+    /// arrives as video, and their matches don't need netcode's small packets.
+    pub stream_clients: Vec<String>,
+    /// Game streaming hosts (Sunshine): the game's picture goes out as video.
+    pub stream_hosts: Vec<String>,
     /// If false, the built-in lists are replaced instead of extended.
     pub use_builtin_lists: bool,
 }
@@ -198,6 +203,8 @@ impl Default for Classify {
             deny: vec![],
             launchers: vec![],
             game_paths: vec![],
+            stream_clients: vec![],
+            stream_hosts: vec![],
             use_builtin_lists: true,
         }
     }
@@ -221,6 +228,20 @@ impl Classify {
     }
     pub fn game_path_list(&self) -> Vec<String> {
         Self::merged(&self.game_paths, BUILTIN_GAME_PATHS, self.use_builtin_lists)
+    }
+    pub fn stream_client_list(&self) -> Vec<String> {
+        Self::merged(
+            &self.stream_clients,
+            BUILTIN_STREAM_CLIENTS,
+            self.use_builtin_lists,
+        )
+    }
+    pub fn stream_host_list(&self) -> Vec<String> {
+        Self::merged(
+            &self.stream_hosts,
+            BUILTIN_STREAM_HOSTS,
+            self.use_builtin_lists,
+        )
     }
 }
 

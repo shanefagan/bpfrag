@@ -124,6 +124,27 @@ pub const BUILTIN_DENY: &[&str] = &[
     "steamservice*",
 ];
 
+/// Game streaming clients: the game runs elsewhere (a console, another
+/// PC) and its picture arrives here as video, in packets too big for the
+/// netcode checks, while the player's input goes back. Names as the
+/// programs call themselves (the exe name where comm is cut at 15
+/// characters).
+pub const BUILTIN_STREAM_CLIENTS: &[&str] = &[
+    // chiaki-ng and Chiaki: PlayStation Remote Play
+    "chiaki*",
+    // Moonlight: Sunshine, Apollo and GameStream hosts
+    "moonlight",
+    // Steam Link, and Steam's own Remote Play client
+    "steamlink",
+    "streaming_client",
+    // Parsec (on Linux it only connects to hosts)
+    "parsecd",
+];
+
+/// Game streaming hosts: the game runs here and its picture goes out as
+/// video to a client elsewhere.
+pub const BUILTIN_STREAM_HOSTS: &[&str] = &["sunshine"];
+
 pub const BUILTIN_LAUNCHERS: &[&str] = &[
     "steam",
     "reaper",
@@ -165,12 +186,15 @@ pub const BUILTIN_GAME_PATHS: &[&str] = &[
 /// and video calls, and VPN or overlay clients that carry the game's own
 /// packets inside their tunnel.
 pub const BUILTIN_BULK_NEVER: &[&str] = &[
-    // streaming, recording, game streaming hosts
+    // streaming, recording, game streaming hosts and clients
     "obs",
     "obs-studio",
     "sunshine",
     "parsecd",
     "moonlight",
+    "chiaki*",
+    "steamlink",
+    "streaming_client",
     "rustdesk",
     // voice and video calls
     "discord",

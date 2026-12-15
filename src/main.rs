@@ -261,6 +261,7 @@ fn main() -> Result<()> {
         let name = info.as_ref().map(|i| i.display_name()).unwrap_or_default();
         match v {
             Verdict::Game(r) => println!("{pid} {name}: GAME ({r})"),
+            Verdict::Stream(role, r) => println!("{pid} {name}: GAME STREAM, {role} ({r})"),
             v => println!("{pid} {name}: not a game ({})", v.reason()),
         }
         if info.is_some_and(|i| i.observe_tagged()) {

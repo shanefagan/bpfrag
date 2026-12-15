@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Server for the e2e rig, on IPv4 10.99.0.2 (and 10.99.0.3, a second
 # server for a game to move to) and IPv6 fd00:99::2:
-# - UDP 27015 echoes every datagram (the fake game's server);
+# - UDP 27015 echoes every datagram (the fake game's server), except "vN",
+#   a streaming client asking for a frame: N packets of 1200 bytes back;
 # - TCP 27016 is a bulk peer: a client sends "u" and then uploads (we read
 #   and drop it), or "d MBPS" and we send it MBPS megabits per second, or
 #   "e" and we echo everything back (a game that talks TCP).
@@ -61,4 +62,9 @@ for fam, addr in ((socket.AF_INET, "10.99.0.2"), (socket.AF_INET, "10.99.0.3"),
 while True:
     for s in select.select(socks, [], [])[0]:
         data, peer = s.recvfrom(4096)
-        s.sendto(data, peer)
+        if data[:1] == b"v":
+            # a streaming client asking for a frame: "v20" is 20 packets
+            for _ in range(int(data[1:] or b"20")):
+                s.sendto(b"f" * 1200, peer)
+        else:
+            s.sendto(data, peer)

@@ -74,6 +74,9 @@ pub(super) struct Track {
     pub(super) hist: VecDeque<Window>,
     /// Windows in a row that looked like netcode.
     pub(super) steady: u32,
+    /// Windows in a row that looked like a game stream, video and input
+    /// both ways (for a streaming app: [`Track::looks_like_stream`]).
+    pub(super) stream_steady: u32,
     /// Windows in a row with no packets.
     pub(super) idle_ticks: u32,
     /// The interface its packets last left by.
@@ -86,6 +89,7 @@ impl Track {
             prev: s,
             hist: VecDeque::new(),
             steady: 0,
+            stream_steady: 0,
             idle_ticks: 0,
             ifindex: s.ifindex,
         }
@@ -149,6 +153,18 @@ impl Track {
             && l.rx_pps >= cfg.min_dir_pps as f64
             && l.avg_size <= cfg.max_avg_packet as f64
             && self.jitter() <= cfg.max_jitter
+    }
+
+    /// Does the traffic look like a game stream: enough of it, both ways?
+    /// The video comes in big packets at an uneven rate (a frame is a
+    /// burst of them), so neither size nor evenness counts; only a
+    /// streaming app's traffic is asked this.
+    pub(super) fn looks_like_stream(&self, cfg: &Detect) -> bool {
+        let l = self.last();
+        !self.hist.is_empty()
+            && self.smooth() >= cfg.min_pps as f64
+            && l.tx_pps >= cfg.min_dir_pps as f64
+            && l.rx_pps >= cfg.min_dir_pps as f64
     }
 
     pub(super) fn last(&self) -> Window {

@@ -100,8 +100,11 @@ seconds. A game that talks TCP instead (Path of Exile 2, World of
 Warcraft, older games) is tuned too, once its traffic looks like a
 multiplayer game's: steady, both ways, small messages, to a server
 elsewhere. It stays at the competitive tier until it exits or goes quiet
-for 30 seconds. To log one game's UDP and TCP, whatever they look like,
-put `BPFRAG_OBSERVE=1 %command%` in its Steam launch options.
+for 30 seconds. Game streaming clients and hosts (chiaki-ng, Moonlight,
+Steam Link, Sunshine) are known by name and tuned like a game while they
+stream ([game streaming](docs/detection.md#game-streaming)). To log one
+game's UDP and TCP, whatever they look like, put `BPFRAG_OBSERVE=1
+%command%` in its Steam launch options.
 
 `sudo bpfrag --dry-run -v` with `bpfrag --monitor 1` in another terminal
 shows the detector's view. [docs/detection.md](docs/detection.md) has the
@@ -330,7 +333,7 @@ sudo bpfrag --restore               undo a crashed instance's changes
 
 sudo bpfrag --tier competitive      same profile for every match
 sudo bpfrag --dscp EF --iface wlan0 mark EF on wlan0 only
-sudo bpfrag --allow 'Moonlight'     treat a process as a game
+sudo bpfrag --allow 'mynativegame'  treat a process as a game
 sudo bpfrag --stats 60              stats line in the log every minute
 ```
 

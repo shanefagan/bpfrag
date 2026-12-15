@@ -586,12 +586,17 @@ impl<'a> Tuner<'a> {
     fn handle(&mut self, a: Action) {
         match a {
             Action::Start(s) => {
-                match s.transport {
-                    Transport::Udp => info!(
+                match (s.transport, s.stream) {
+                    (Transport::Udp, Some(role)) => info!(
+                        "Match detected: {} (pid {}), a {role}, at ~{:.0} pkt/s (tx {:.0}, rx \
+                         {:.0}) -> {} until it stops [{}]",
+                        s.name, s.tgid, s.pps, s.tx_pps, s.rx_pps, s.tier, s.reason
+                    ),
+                    (Transport::Udp, None) => info!(
                         "Match detected: {} (pid {}) at ~{:.0} pkt/s (tx {:.0}, rx {:.0}) -> {} [{}]",
                         s.name, s.tgid, s.pps, s.tx_pps, s.rx_pps, s.tier, s.reason
                     ),
-                    Transport::Tcp => info!(
+                    (Transport::Tcp, _) => info!(
                         "Match detected: {} (pid {}) talks TCP like a multiplayer game, ~{:.0} \
                          sends/s and ~{:.0} receives/s -> {} until it stops [{}]",
                         s.name, s.tgid, s.tx_pps, s.rx_pps, s.tier, s.reason
@@ -1324,11 +1329,12 @@ impl<'a> Tuner<'a> {
             s.name,
             s.tgid,
             s.reason,
-            // its gaps are between receives, not arrivals
-            if s.transport == Transport::Tcp {
-                " over TCP"
-            } else {
-                ""
+            // its gaps are between receives, not arrivals; a stream's are
+            // between video frames or the player's input
+            match (s.transport, s.stream) {
+                (Transport::Tcp, _) => " over TCP".to_string(),
+                (_, Some(role)) => format!(" {role}"),
+                _ => String::new(),
             },
             self.arm
                 .as_ref()
