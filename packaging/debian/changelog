@@ -1,3 +1,9 @@
+bpfrag (0.19.3-1) unstable; urgency=medium
+
+  * Dependencies: libc 0.2.192, cc 1.15.0, and patch releases under clap, bindgen and libbpf-cargo.
+
+ -- Shane Fagan <shane@performativenonsense.com>  Mon, 21 Dec 2026 10:46:25 +0000
+
 bpfrag (0.19.2-1) unstable; urgency=medium
 
   * TCP games: zone changes count as loading; untimed sending left out.

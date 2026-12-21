@@ -10,7 +10,7 @@
 %global _lto_cflags %{nil}
 
 Name:           bpfrag
-Version:        0.19.2
+Version:        0.19.3
 Release:        1%{?dist}
 Summary:        eBPF network tuning for competitive gaming that undoes itself
 
@@ -117,6 +117,9 @@ fi
 %config(noreplace) %{_sysconfdir}/default/bpfrag
 
 %changelog
+* Mon Dec 21 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.3-1
+- Dependencies: libc 0.2.192, cc 1.15.0, and patch releases under clap, bindgen and libbpf-cargo.
+
 * Sun Dec 13 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.2-1
 - TCP games: zone changes count as loading; untimed sending left out.
 
