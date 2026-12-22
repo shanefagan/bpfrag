@@ -299,9 +299,9 @@ bindgen), libelf, libdbus and zlib. Packaging files are in
 - **Fedora, Nobara, Bazzite:** `packaging/rpm/build.sh` builds an RPM
   offline from the committed tree (on Bazzite, in a toolbox, then
   `rpm-ostree install` it).
-- **Anything else:** `just build` and `sudo just install` (DESTDIR and
-  PREFIX work as usual), then `sudo systemctl daemon-reload` and
-  `sudo systemctl reload dbus`.
+- **Anything else:** `just build` and `just install` (it uses sudo;
+  DESTDIR and PREFIX work as usual), then `sudo systemctl daemon-reload`
+  and `sudo systemctl reload dbus`.
 
 [docs/development.md](docs/development.md) has the details for each, and
 for packagers. Removing a package stops the service first, so any

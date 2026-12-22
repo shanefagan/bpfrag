@@ -23,6 +23,9 @@ prefix := env_var_or_default("PREFIX", "/usr")
 sysconfdir := env_var_or_default("SYSCONFDIR", "/etc")
 unitdir := env_var_or_default("UNITDIR", "/usr/lib/systemd/system")
 dbusdir := env_var_or_default("DBUSDIR", "/usr/share/dbus-1/system.d")
+# Installing into the system takes root; into a DESTDIR (a package being
+# built) it doesn't.
+as_root := if destdir == "" { sudo } else { "" }
 
 # List the recipes
 default:
@@ -93,16 +96,15 @@ msrv toolchain=msrv:
 
 # ---- install ---------------------------------------------------------------
 
-# Install the binary, unit, man page, D-Bus policy and (if absent) config (asks first; --yes skips)
-[confirm]
+# Install the binary, unit, man page, D-Bus policy and (if absent) config, with sudo into the system
 install:
     @test -x {{ bin }} || { echo "{{ bin }} not built: run 'just build' first (not as root)"; exit 1; }
-    install -Dm755 {{ bin }} "{{ destdir }}{{ prefix }}/bin/bpfrag"
-    install -Dm644 dist/bpfrag.service "{{ destdir }}{{ unitdir }}/bpfrag.service"
-    install -Dm644 dist/bpfrag.8 "{{ destdir }}{{ prefix }}/share/man/man8/bpfrag.8"
-    install -Dm644 dist/com.performativenonsense.Bpfrag1.conf "{{ destdir }}{{ dbusdir }}/com.performativenonsense.Bpfrag1.conf"
-    test -e "{{ destdir }}{{ sysconfdir }}/default/bpfrag" || install -Dm644 dist/bpfrag.default "{{ destdir }}{{ sysconfdir }}/default/bpfrag"
-    test -e "{{ destdir }}{{ sysconfdir }}/bpfrag/bpfrag.toml" || install -Dm644 dist/bpfrag.toml "{{ destdir }}{{ sysconfdir }}/bpfrag/bpfrag.toml"
+    {{ as_root }} install -Dm755 {{ bin }} "{{ destdir }}{{ prefix }}/bin/bpfrag"
+    {{ as_root }} install -Dm644 dist/bpfrag.service "{{ destdir }}{{ unitdir }}/bpfrag.service"
+    {{ as_root }} install -Dm644 dist/bpfrag.8 "{{ destdir }}{{ prefix }}/share/man/man8/bpfrag.8"
+    {{ as_root }} install -Dm644 dist/com.performativenonsense.Bpfrag1.conf "{{ destdir }}{{ dbusdir }}/com.performativenonsense.Bpfrag1.conf"
+    test -e "{{ destdir }}{{ sysconfdir }}/default/bpfrag" || {{ as_root }} install -Dm644 dist/bpfrag.default "{{ destdir }}{{ sysconfdir }}/default/bpfrag"
+    test -e "{{ destdir }}{{ sysconfdir }}/bpfrag/bpfrag.toml" || {{ as_root }} install -Dm644 dist/bpfrag.toml "{{ destdir }}{{ sysconfdir }}/bpfrag/bpfrag.toml"
     @echo
     @echo "Installed. Next: sudo systemctl daemon-reload && sudo systemctl reload dbus && sudo systemctl enable --now bpfrag"
 

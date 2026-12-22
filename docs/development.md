@@ -206,8 +206,9 @@ containers.
 
 Distributions don't need just: bpfrag builds with `cargo build --release`,
 and `just install` (with `DESTDIR` and `PREFIX`, or `SYSCONFDIR`, `UNITDIR`
-and `DBUSDIR`) is the list of files a package ships. `install` and
-`uninstall` ask before they run; `just --yes install` doesn't.
+and `DBUSDIR`) is the list of files a package ships. Run as yourself,
+`just install` uses sudo for the system, and nothing for a `DESTDIR`;
+`uninstall` asks before it runs.
 
 The BPF object needs no vmlinux.h or bpftool at build time:
 `src/bpf/vmlinux_lite.h` declares only the kernel fields used, and CO-RE
