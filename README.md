@@ -2,7 +2,7 @@
 
 eBPF-driven, self-reverting network tuning for competitive gaming on Linux.
 
-bpfrag watches UDP traffic per process from the kernel. When a game's netcode
+bpfrag watches UDP and TCP traffic per process from the kernel. When a game's netcode
 shows up (a steady, two-way, small-packet tick stream from a process that
 is a game), it applies a networking profile for the length of the
 match. When the match ends or the game exits, every change is put back
@@ -15,7 +15,7 @@ alongside other tuners](#running-alongside-other-tuners)).
 
 ```
 $ sudo bpfrag
-20:14:02 INFO  bpfrag 0.12.2 started; waiting for game traffic
+20:14:02 INFO  bpfrag 0.19.4 started; waiting for game traffic
 20:15:10 INFO  Match detected: Counter-Strike 2 (pid 6230) at ~128 pkt/s (tx 64, rx 64) -> COMPETITIVE [Steam app 730]
 20:15:10 INFO  COMPETITIVE profile: net.core.rmem_max=16777216, net.core.wmem_max=16777216, ..., dscp=CS4 on enp6s0
 20:52:47 INFO  Match ended after 37m37s (game exited); settings restored
@@ -29,8 +29,7 @@ $ sudo bpfrag
  ────────────                                    ────────────────
  raw_tp sock_send_length ─┐
  raw_tp sock_recv_length ─┴─► per-process UDP ─► detector, 1 s windows:
-                              (and TCP in a        steady? two-way? small packets?
-                              match) counters
+                              and TCP counters     steady? two-way? small packets?
                                                        │
  raw_tp sched_process_exit ─► ringbuf ─────────► "game exited": end match now
                                                        │

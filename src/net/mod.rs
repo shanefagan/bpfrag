@@ -183,7 +183,6 @@ pub fn driver(ifname: &str) -> String {
         .unwrap_or_else(|| "unknown driver".into())
 }
 
-/// Is this a Wi-Fi interface? (cfg80211 devices have one of these.)
 /// The interface of the preferred default route: the lowest-metric IPv4
 /// one, else any default route's. What `pool = "auto"` goes by.
 pub fn primary_default_route() -> Option<Iface> {
@@ -203,6 +202,7 @@ pub fn primary_default_route() -> Option<Iface> {
     }
 }
 
+/// Is this a Wi-Fi interface? (cfg80211 devices have one of these.)
 pub fn is_wireless(ifname: &str) -> bool {
     Path::new(&format!("/sys/class/net/{ifname}/wireless")).exists()
         || Path::new(&format!("/sys/class/net/{ifname}/phy80211")).exists()

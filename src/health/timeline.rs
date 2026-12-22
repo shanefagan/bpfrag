@@ -7,7 +7,7 @@
 //! the server sends at half its usual rate, what the traffic looks like
 //! around a stall: the end-of-match line can't show any of that.
 //!
-//! One file per match in `<state_dir>/captures`, named by its start time
+//! One file per match in `<run_dir>/captures`, named by its start time
 //! and the game, with a `#` comment line on top (bpfrag version, game,
 //! experiment arm) and then one row a second:
 //!
