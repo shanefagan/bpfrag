@@ -1,3 +1,9 @@
+bpfrag (0.19.4-1) unstable; urgency=medium
+
+  * A game takes over from a game stream; TCP matches end after a full 30 slow seconds; --report hides more of what names a machine; fixes from a full review.
+
+ -- Shane Fagan <shane@performativenonsense.com>  Tue, 22 Dec 2026 11:51:39 +0000
+
 bpfrag (0.19.3-1) unstable; urgency=medium
 
   * Dependencies: libc 0.2.192, cc 1.15.0, and patch releases under clap, bindgen and libbpf-cargo.

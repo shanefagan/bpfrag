@@ -10,7 +10,7 @@
 %global _lto_cflags %{nil}
 
 Name:           bpfrag
-Version:        0.19.3
+Version:        0.19.4
 Release:        1%{?dist}
 Summary:        eBPF network tuning for competitive gaming that undoes itself
 
@@ -117,6 +117,9 @@ fi
 %config(noreplace) %{_sysconfdir}/default/bpfrag
 
 %changelog
+* Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.4-1
+- A game takes over from a game stream; TCP matches end after a full 30 slow seconds; --report hides more of what names a machine; fixes from a full review.
+
 * Mon Dec 21 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.3-1
 - Dependencies: libc 0.2.192, cc 1.15.0, and patch releases under clap, bindgen and libbpf-cargo.
 
