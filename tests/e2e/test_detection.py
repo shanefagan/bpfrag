@@ -23,7 +23,7 @@ def test_bpf_selftest_passes(rig):
 
 def test_other_programs_start_nothing(rig, daemon):
     """Voice chat, a browser and an unknown daemon all send steady UDP."""
-    rig.app("Discord", "client.py", 50, 120)
+    discord = rig.app("Discord", "client.py", 50, 120)
     rig.app("firefox", "client.py", 300, 1300)
     rig.app("randomd", "client.py", 40, 100)
     # an unrecognised process is logged once at info: by then bpfrag has
@@ -31,7 +31,10 @@ def test_other_programs_start_nothing(rig, daemon):
     daemon.wait_for(r"Ignoring game-like UDP from randomd.*no game signals")
 
     assert not daemon.logged("Match detected")
-    assert "not a game: deny list 'discord'" in daemon.monitor()
+    # asked about by pid: --monitor lists only the busiest few, and a
+    # desktop's own browser and Steam can keep this one off it
+    verdict = daemon.ask("--classify", str(discord.pid))
+    assert "not a game (deny list 'discord')" in verdict, verdict
     # a deny-listed process is expected, so it stays out of the info log
     assert not daemon.logged("Ignoring game-like UDP from Discord")
     assert not rig.changed()
