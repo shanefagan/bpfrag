@@ -75,7 +75,7 @@ tests/e2e/                   end-to-end tests in a throwaway netns (root, pytest
                              one test per behaviour; programs/ are the fake game,
                              the echo and bulk server and the pcap check
 docs/                        why each setting, how to measure, findings, internals
-docs/scripts/matches.py      the log as a CSV of matches
+docs/scripts/matches.py      the log as a CSV of matches (tests: test_matches.py)
 docs/scripts/graphs.py       graphs from match timelines (docs/images)
 AGENTS.md                    notes for coding agents (CLAUDE.md imports it)
 .github/workflows/ci.yml     the justfile's recipes: fmt, clippy, tests, --selftest and
@@ -101,7 +101,7 @@ just ci            # all of the below, as CI runs it
 |---|---|---|
 | `just fmt-check` | `cargo fmt --check` | |
 | `just lint` | `cargo clippy --locked --all-targets -- -D warnings`, and `cargo doc` with warnings as errors | |
-| `just test` | unit tests: detectors, classifier, config, journal, health, report, D-Bus, packaging (190) | |
+| `just test` | unit tests: detectors, classifier, config, journal, health, report, D-Bus, packaging, `matches.py` | |
 | `just build` | `cargo build --locked --release` | |
 | `just check-system` | `bpfrag --check`: what this machine and kernel support (never fails) | yes |
 | `just selftest` | `bpfrag --selftest`: BPF_PROG_TEST_RUN vectors through both tc programs, then 2,000 random and damaged packets each way (32 checks) | yes |

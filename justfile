@@ -23,9 +23,6 @@ prefix := env_var_or_default("PREFIX", "/usr")
 sysconfdir := env_var_or_default("SYSCONFDIR", "/etc")
 unitdir := env_var_or_default("UNITDIR", "/usr/lib/systemd/system")
 dbusdir := env_var_or_default("DBUSDIR", "/usr/share/dbus-1/system.d")
-# Installing into the system takes root; into a DESTDIR (a package being
-# built) it doesn't.
-as_root := if destdir == "" { sudo } else { "" }
 
 # List the recipes
 default:
@@ -42,9 +39,10 @@ lint:
     cargo clippy --locked --all-targets -- -D warnings
     RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items
 
-# Unit tests (no root)
+# Unit tests, and those of docs/scripts (no root)
 test:
     cargo test --locked
+    PYTHONDONTWRITEBYTECODE=1 python3 docs/scripts/test_matches.py
 
 # Build the release binary
 build:
@@ -96,17 +94,31 @@ msrv toolchain=msrv:
 
 # ---- install ---------------------------------------------------------------
 
-# Install the binary, unit, man page, D-Bus policy and (if absent) config, with sudo into the system
+# Install the binary, unit, man page, D-Bus policy and (if absent) config, with sudo where it's needed
 install:
-    @test -x {{ bin }} || { echo "{{ bin }} not built: run 'just build' first (not as root)"; exit 1; }
-    {{ as_root }} install -Dm755 {{ bin }} "{{ destdir }}{{ prefix }}/bin/bpfrag"
-    {{ as_root }} install -Dm644 dist/bpfrag.service "{{ destdir }}{{ unitdir }}/bpfrag.service"
-    {{ as_root }} install -Dm644 dist/bpfrag.8 "{{ destdir }}{{ prefix }}/share/man/man8/bpfrag.8"
-    {{ as_root }} install -Dm644 dist/com.performativenonsense.Bpfrag1.conf "{{ destdir }}{{ dbusdir }}/com.performativenonsense.Bpfrag1.conf"
-    test -e "{{ destdir }}{{ sysconfdir }}/default/bpfrag" || {{ as_root }} install -Dm644 dist/bpfrag.default "{{ destdir }}{{ sysconfdir }}/default/bpfrag"
-    test -e "{{ destdir }}{{ sysconfdir }}/bpfrag/bpfrag.toml" || {{ as_root }} install -Dm644 dist/bpfrag.toml "{{ destdir }}{{ sysconfdir }}/bpfrag/bpfrag.toml"
-    @echo
-    @echo "Installed. Next: sudo systemctl daemon-reload && sudo systemctl reload dbus && sudo systemctl enable --now bpfrag"
+    #!/bin/sh
+    set -eu
+    test -x {{ bin }} || { echo "{{ bin }} not built: run 'just build' first (not as root)"; exit 1; }
+    # put MODE FILE TARGET: with sudo only where you can't write yourself
+    # (the system, not a PREFIX in your home), and never into a DESTDIR
+    put() {
+        d=$(dirname "$3")
+        while [ ! -d "$d" ]; do d=$(dirname "$d"); done
+        as=
+        if [ -z "{{ destdir }}" ] && [ ! -w "$d" ]; then as="{{ sudo }}"; fi
+        echo "$as install -Dm$1 $2 $3"
+        $as install -Dm"$1" "$2" "$3"
+    }
+    put 755 {{ bin }} "{{ destdir }}{{ prefix }}/bin/bpfrag"
+    put 644 dist/bpfrag.service "{{ destdir }}{{ unitdir }}/bpfrag.service"
+    put 644 dist/bpfrag.8 "{{ destdir }}{{ prefix }}/share/man/man8/bpfrag.8"
+    put 644 dist/com.performativenonsense.Bpfrag1.conf "{{ destdir }}{{ dbusdir }}/com.performativenonsense.Bpfrag1.conf"
+    for f in default/bpfrag:dist/bpfrag.default bpfrag/bpfrag.toml:dist/bpfrag.toml; do
+        t="{{ destdir }}{{ sysconfdir }}/${f%%:*}"
+        test -e "$t" || put 644 "${f#*:}" "$t"
+    done
+    echo
+    echo "Installed. Next: sudo systemctl daemon-reload && sudo systemctl reload dbus && sudo systemctl enable --now bpfrag"
 
 # Stop the service and remove what `just install` put in place, not the config (asks first)
 [confirm]

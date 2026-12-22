@@ -261,7 +261,10 @@ For a spreadsheet instead, leave out `--compare`; label sessions with
 bucket. `silences` counts times nothing came from the server for 3
 seconds or more while the game kept sending, until it came back (from
 0.12.4): a lost connection the game got back, which the gap figures can't
-show, since the old flow never resumes and the new one starts fresh.
+show, since the old flow never resumes and the new one starts fresh. For
+a game that talks TCP it counts times next to nothing came from its
+servers, whatever the game sent (from 0.19.3, and read by `matches.py`
+from 0.19.4: earlier CSVs say 0).
 A `server_changes` above 0 means the game moved to another
 server mid-match: either several games the detector saw as one, or one
 game moving (Deadlock does, through Steam's relays, with no break). The

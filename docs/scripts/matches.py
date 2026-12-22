@@ -60,9 +60,10 @@ QUEUE = re.compile(r"arrives on ([^;]+)")
 BULK = re.compile(r"bulk: (.*?)( marked \w+| \(not marked\))(?:;|$)")
 GAME_TCP = re.compile(r"the game's own TCP: ([^;]+)")
 SERVERS = re.compile(r"the game's server changed (once|\d+ times)")
+# "from its servers" for a game that talks TCP, which stops sending too
 SILENT = re.compile(
-    r"nothing from the server (?:for (\d+) s once|(\d+) times while the game kept sending, "
-    r"longest (\d+) s)"
+    r"nothing from (?:the server|its servers) (?:for (\d+) s once|"
+    r"(\d+) times(?: while the game kept sending)?, longest (\d+) s)"
 )
 EXPERIMENT = re.compile(r"; experiment: (\S+) (on|off)\b(?: \(no effect: ([^)]*)\))?")
 
@@ -167,8 +168,9 @@ def parse(lines, label):
                 cur["server_changes"] = 0
             if c := SERVERS.search(line):
                 cur["server_changes"] = 1 if c.group(1) == "once" else int(c.group(1).split()[0])
-            # 0 when the server was never lost; blank before 0.12.4
-            if vtuple(version) >= (0, 12, 4):
+            # 0 when the server was never lost; blank before 0.12.4, and
+            # before 0.19.3 for a game that talks TCP
+            if vtuple(version) >= ((0, 19, 3) if cur["transport"] == "tcp" else (0, 12, 4)):
                 cur["silences"] = 0
             if s := SILENT.search(line):
                 once, n, longest = s.groups()

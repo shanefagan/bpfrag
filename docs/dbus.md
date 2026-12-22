@@ -120,7 +120,7 @@ is the segments its connections sent again (0.18.0):
 | `squeezed` | t | times receive processing ran out of budget |
 | `game_tcp_bytes` | t | TCP the game itself moved during the match (map or replay downloads, say) |
 | `server_changes` | t | times the game moved to another server without going quiet: back-to-back games seen as one match, or one game moving mid-match (Steam's relays) |
-| `silences` | t | times nothing came from the server for 3 s or more while the game kept sending, until it came back: a lost connection the game got back (0.12.4) |
+| `silences` | t | times nothing came from the server for 3 s or more while the game kept sending, until it came back: a lost connection the game got back (0.12.4). For a game that talks TCP, times it received next to nothing from its servers, with at least a second of nothing, whatever it sent (0.19.3) |
 | `silence_longest_s` | d | the longest of those, in seconds |
 
 ## Writing a client
