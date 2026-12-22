@@ -340,7 +340,7 @@ class Rig:
         self.fakemmo = self._alias("steamapps/common/FakeMMO/fakemmo")
         self.apps = {
             n: self._alias(f"apps/{n}")
-            for n in ("Discord", "firefox", "randomd", "steam", "obs", "chiaki")
+            for n in ("Discord", "firefox", "randomd", "steam", "obs", "chiaki", "sunshine")
         }
         # bpftune only has to be running under that name
         self.bpftune = self._alias("apps/bpftune", shutil.which("sleep"))

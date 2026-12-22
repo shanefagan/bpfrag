@@ -203,9 +203,9 @@ Path of Exile 2: TCP for 1h02m01s: typically 13 sends/s and 30 receives/s, 11 an
 
 A TCP game's match is simpler than a UDP one: it's held at the
 competitive tier (or `pin_tier`) from start to end, and ends when the game
-exits, its TCP goes quiet for 30 seconds, or, from 0.19.4, its last 30
-seconds fall below a game's rate (the median second under 5 messages in or
-1 out, quiet seconds counted). Trackmania in solo play talks to its
+exits, its TCP goes quiet for 30 seconds, or, from 0.19.4, it stays below
+a game's rate for 30 seconds (each judged with the nine before it: the
+median second under 5 messages in or 1 out, quiet seconds counted). Trackmania in solo play talks to its
 servers every 15 seconds or so, never quiet for 30, and a match that
 started on a burst of it lasted 25 minutes; Path of Exile 2 never came
 near the rate in 14 hours. The start counts every second the same way:
@@ -262,7 +262,7 @@ A game that also has UDP traffic of its own (Deadlock talks TCP to
 Valve's servers while its menu runs over UDP) is left to the UDP
 detection: its TCP never starts a match. There's one match at a time, so
 a TCP game doesn't start one while a UDP match is on; it does take over
-from a game sitting in its menu.
+from a game sitting in its menu, or from a game stream.
 
 A game that talks TCP but doesn't look like a multiplayer game is summed
 up when its session ends, so it's clear why it wasn't tuned:
@@ -312,6 +312,15 @@ is the picture freezing. For a host they are the client's input, and "the
 game's own sending" is the video going out. Its timeline says "streaming
 client" or "streaming host" in its first line, and `graphs.py` and
 `matches.py` keep game streams apart from games.
+
+There's one match at a time, and a game comes before a stream: when a
+game with traffic of its own is running (and has been for 20 seconds,
+`launch_secs`), the stream's match ends ("a game, Deadlock, comes before a
+stream") and the game is watched and tuned as usual (0.19.4; 0.19.3 kept
+the stream's match and never tuned the game). The stream gets a match
+again once the game has exited or its traffic has gone quiet. A game that
+talks to itself in its menu, as Deadlock does, holds the stream off for as
+long as it's open.
 
 bpfrag can't do anything for the far end: with a PlayStation on Wi-Fi,
 its link to the access point carries the video, and only the console and

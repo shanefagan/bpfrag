@@ -205,8 +205,6 @@ pub struct Tuner<'a> {
     /// TCP games whose observer session became a match, until the observer
     /// sums the session up (the match's own lines report it instead).
     tcp_matched: HashSet<u32>,
-    /// When the TCP match started (the detector's clock).
-    tcp_since: f64,
     /// The summary of a TCP match whose session just ended, for its health
     /// line.
     tcp_ending: Option<Summary>,
@@ -314,7 +312,6 @@ impl<'a> Tuner<'a> {
             tcp_games,
             tcp_tune: cfg.detect.tcp == TcpMode::Tune,
             tcp_matched: HashSet::new(),
-            tcp_since: 0.0,
             tcp_ending: None,
             game_tcp: (None, 0),
             tcp_retrans_base: 0,
@@ -1056,10 +1053,10 @@ impl<'a> Tuner<'a> {
     }
 
     /// A TCP match whose game has been below a multiplayer game's rate for
-    /// the last `STOP_SECS` seconds ends, though its TCP hasn't gone quiet:
+    /// `STOP_SECS` seconds ends, though its TCP hasn't gone quiet:
     /// Trackmania in solo play (2026-12-21) talks to its servers every 15 s
-    /// or so, and a match lasted 25 minutes. Only seconds since the match
-    /// started count; it starts again when the game's rate does.
+    /// or so, and a match lasted 25 minutes. The observer's session ends
+    /// with it, so a later match's figures are its own.
     fn end_slow_tcp_match(&mut self) {
         let Some(tgid) = self
             .detector
@@ -1069,16 +1066,14 @@ impl<'a> Tuner<'a> {
         else {
             return;
         };
-        let Some(obs) = self.tcp_games.as_ref() else {
+        let Some(obs) = self.tcp_games.as_mut() else {
             return;
         };
-        if self.det_clock.0 - self.tcp_since < observe::STOP_SECS as f64
-            || obs.steady(tgid, observe::STOP_SECS) != Some(false)
-        {
+        if obs.slow_for(tgid) < observe::STOP_SECS {
             return;
         }
         self.tcp_matched.remove(&tgid);
-        self.tcp_ending = obs.current(tgid);
+        self.tcp_ending = obs.restart(tgid);
         let reason = format!("its TCP below a game's rate for {}s", observe::STOP_SECS);
         if let Some(a) = self.detector.end_tcp(tgid, reason) {
             self.handle(a);
@@ -1088,9 +1083,9 @@ impl<'a> Tuner<'a> {
 
     /// `tcp = "tune"`: the first game the TCP observer is following whose
     /// last few seconds look like a multiplayer game's becomes a match, if
-    /// there isn't one.
+    /// there isn't one, or only a game stream's.
     fn start_tcp_match(&mut self, samples: &[Sample]) {
-        if self.detector.session().is_some() {
+        if self.detector.session().is_some() && !self.detector.streaming() {
             return;
         }
         let Some(obs) = self.tcp_games.as_ref() else {
@@ -1101,8 +1096,7 @@ impl<'a> Tuner<'a> {
         // and its last ten active seconds can be from minutes ago
         let pick = obs.watching().into_iter().find_map(|(tgid, _)| {
             let s = obs.recent(tgid, observe::SHAPE_SECS)?;
-            (s.looks_multiplayer() && obs.steady(tgid, observe::SHAPE_SECS) == Some(true))
-                .then_some((tgid, s))
+            (s.looks_multiplayer() && obs.steady(tgid) == Some(true)).then_some((tgid, s))
         });
         let Some((tgid, s)) = pick else {
             return;
@@ -1126,7 +1120,6 @@ impl<'a> Tuner<'a> {
         );
         if actions.iter().any(|a| matches!(a, Action::Start(_))) {
             self.tcp_matched.insert(tgid);
-            self.tcp_since = now;
         }
         for a in actions {
             self.handle(a);

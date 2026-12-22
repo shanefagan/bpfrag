@@ -120,11 +120,15 @@ def test_a_tcp_game_below_a_games_rate_ends_its_match(rig, daemon):
     or so, never 30 s without TCP, and a match that started on a burst of
     it lasted 25 minutes. Thirty seconds below a game's rate end it now, and
     one message every 10 s doesn't start another."""
-    rig.tcp_game(20, env={"SLOW_AFTER": "25"})
+    game = rig.tcp_game(20, env={"SLOW_AFTER": "25"})
     daemon.wait_for("Match detected: fakemmo", timeout=30)
     daemon.wait_for(r"Match ended after .*its TCP below a game's rate for 30s", timeout=60)
     time.sleep(15)  # nothing starts again: the timing is the scenario
     assert len(daemon.lines("Match detected: fakemmo")) == 1, daemon.log()
+    # the match's session ended with it: the game exiting has nothing to add
+    game.exit()
+    time.sleep(3)
+    assert not daemon.logged("TCP game session"), daemon.log()
 
 
 def test_a_tcp_games_lost_segments_are_counted(rig, daemon):

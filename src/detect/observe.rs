@@ -12,7 +12,8 @@
 //!   every second whether its traffic looks like a multiplayer game's
 //!   ([`Summary::looks_multiplayer`]) and [`Observer::steady`] whether it
 //!   keeps a game's rate second by second, and tunes it like a match if
-//!   so, until the last `STOP_SECS` seconds fall below that rate.
+//!   so, until it has been below that rate for `STOP_SECS` seconds
+//!   ([`Observer::slow_for`]).
 //! - `BPFRAG_OBSERVE=1` in a process's environment ([`super::tagged`]):
 //!   its UDP and its TCP, whatever they look like, one way or both. A
 //!   session is reported once it has had traffic for `SEEN_SECS`, or when
@@ -32,14 +33,17 @@ use super::Sample;
 const SEEN_SECS: u32 = 10;
 /// Seconds without traffic before a session is summed up.
 pub const QUIET_SECS: u32 = 30;
-/// Processes tracked at once; more than this and the rest wait.
+/// Games followed at once; more than this and the rest wait. A process that
+/// hasn't been active yet isn't one: 64 idle ones, a desktop's worth of
+/// helpers that each talked TCP once, used to keep every game out.
 const MAX_TRACKED: usize = 64;
 /// Per-second rates kept for a session's summary (two hours' worth).
 const MAX_SECONDS: usize = 7200;
 /// Seconds of a TCP game's traffic judged for "looks like a multiplayer
 /// game".
 pub const SHAPE_SECS: usize = 10;
-/// Seconds, every one counted, below a game's rate that end a TCP match.
+/// Seconds in a row below a game's rate that end a TCP match, each judged
+/// with the nine before it, quiet ones counted.
 /// Trackmania in solo play (2026-12-21) talks to its servers every 15 s or
 /// so, never 30 s without TCP, and a match that started on a burst of it
 /// lasted 25 minutes. Path of Exile 2 never had a 30 s stretch below 30
@@ -209,10 +213,12 @@ struct Track {
     rx_calls: u64,
     tx_bytes: u64,
     rx_bytes: u64,
-    /// Calls each way in each of the last seconds, quiet ones too (`tx`
-    /// and `rx` keep only active seconds, which for traffic every 15 s
-    /// span minutes).
+    /// Calls each way in each of the last SHAPE_SECS seconds, quiet ones
+    /// too (`tx` and `rx` keep only active seconds, which for traffic every
+    /// 15 s span minutes).
     wall: VecDeque<(f64, f64)>,
+    /// Seconds in a row that `wall` has been below a game's rate.
+    slow: usize,
 }
 
 impl Track {
@@ -233,7 +239,18 @@ impl Track {
             tx_bytes: 0,
             rx_bytes: 0,
             wall: VecDeque::new(),
+            slow: 0,
         }
+    }
+
+    /// Over the last SHAPE_SECS seconds, every one counted, did the median
+    /// second have a multiplayer game's rate? None until there are as many.
+    fn steady(&self) -> Option<bool> {
+        if self.wall.len() < SHAPE_SECS {
+            return None;
+        }
+        let (tx, rx): (Vec<f64>, Vec<f64>) = self.wall.iter().copied().unzip();
+        Some(median(&rx) >= MP_MIN_RX_PER_S && median(&tx) >= MP_MIN_TX_PER_S)
     }
 
     /// Worth a summary when its session ends.
@@ -337,28 +354,25 @@ impl Observer {
         let dt = dt.max(0.001);
         let proto = self.rules.proto;
         let mut present = Vec::with_capacity(samples.len());
+        let mut games = self.tracks.values().filter(|t| t.game.is_some()).count();
         for s in samples {
             present.push(s.tgid);
             if exclude.contains(&s.tgid) || self.not_games.contains(&s.tgid) {
                 continue;
             }
             let now = proto.counts(s);
-            if !self.tracks.contains_key(&s.tgid) {
-                // only processes with traffic of this kind are worth a track
-                if now[0] + now[1] == 0 || self.tracks.len() >= MAX_TRACKED {
-                    continue;
-                }
-                self.tracks.insert(s.tgid, Track::new(now));
-                continue;
-            }
             let Some(t) = self.tracks.get_mut(&s.tgid) else {
+                // only processes with traffic of this kind are worth a track
+                if now[0] + now[1] > 0 {
+                    self.tracks.insert(s.tgid, Track::new(now));
+                }
                 continue;
             };
             let [tx, rx, txb, rxb] = [0, 1, 2, 3].map(|i| now[i].saturating_sub(t.prev[i]));
             t.prev = now;
             let active = tx + rx >= self.rules.min_calls.max(1)
                 && (!self.rules.two_way || (tx > 0 && rx > 0));
-            if active && t.game.is_none() {
+            if active && t.game.is_none() && games < MAX_TRACKED {
                 let g = classify(s.tgid);
                 if g.is_none() {
                     self.tracks.remove(&s.tgid);
@@ -366,14 +380,20 @@ impl Observer {
                     continue;
                 }
                 t.game = Some(g);
+                games += 1;
             }
             if t.game.is_none() {
                 continue; // not active yet, so not classified yet
             }
-            if t.wall.len() == STOP_SECS {
+            if t.wall.len() == SHAPE_SECS {
                 t.wall.pop_front();
             }
             t.wall.push_back((tx as f64 / dt, rx as f64 / dt));
+            t.slow = if t.steady() == Some(false) {
+                t.slow + 1
+            } else {
+                0
+            };
             if active {
                 t.active_run += 1;
                 t.quiet_run = 0;
@@ -451,18 +471,30 @@ impl Observer {
             .map(|t| t.recent(n))
     }
 
-    /// Over the last `n` seconds, every one counted (quiet ones as none),
-    /// did the median second have a multiplayer game's rate: 5 messages or
-    /// more coming in and 1 going out? None until a reported session has
-    /// `n` seconds (at most `STOP_SECS`).
-    pub fn steady(&self, tgid: u32, n: usize) -> Option<bool> {
-        let t = self
-            .tracks
-            .get(&tgid)
-            .filter(|t| t.seen && t.wall.len() >= n)?;
-        let last = t.wall.iter().skip(t.wall.len() - n);
-        let (tx, rx): (Vec<f64>, Vec<f64>) = last.copied().unzip();
-        Some(median(&rx) >= MP_MIN_RX_PER_S && median(&tx) >= MP_MIN_TX_PER_S)
+    /// Over the last `SHAPE_SECS` seconds, every one counted (quiet ones as
+    /// none), did the median second have a multiplayer game's rate: 5
+    /// messages or more coming in and 1 going out? None until a reported
+    /// session has that many.
+    pub fn steady(&self, tgid: u32) -> Option<bool> {
+        self.tracks.get(&tgid).filter(|t| t.seen)?.steady()
+    }
+
+    /// Seconds in a row that [`Observer::steady`] has said no. Judged over
+    /// all of `STOP_SECS` at once, the median turned after 16 quiet seconds,
+    /// so an outage a game would come back from ended its match.
+    pub fn slow_for(&self, tgid: u32) -> usize {
+        self.tracks.get(&tgid).map_or(0, |t| t.slow)
+    }
+
+    /// End a session here, though its traffic goes on, and hand back its
+    /// summary: what follows is a session of its own.
+    pub fn restart(&mut self, tgid: u32) -> Option<Summary> {
+        let t = self.tracks.get_mut(&tgid).filter(|t| t.seen)?;
+        let summary = t.summary();
+        let game = t.game.take();
+        *t = Track::new(t.prev);
+        t.game = game;
+        Some(summary)
     }
 
     /// A reported session so far, as its summary will read.
@@ -840,11 +872,11 @@ mod tests {
         // Path of Exile 2: 30 in, 13 out, every second (the first second
         // only starts the count)
         let mut sim = Sim::new();
-        sim.run(SHAPE_SECS + 1, &[(7, 13, 30, 100)]);
-        assert_eq!(sim.obs.steady(7, SHAPE_SECS), Some(true));
-        assert_eq!(sim.obs.steady(7, STOP_SECS), None, "not 30 s yet");
+        sim.run(SHAPE_SECS, &[(7, 13, 30, 100)]);
+        assert_eq!(sim.obs.steady(7), None, "not 10 s yet");
         sim.run(STOP_SECS, &[(7, 13, 30, 100)]);
-        assert_eq!(sim.obs.steady(7, STOP_SECS), Some(true));
+        assert_eq!(sim.obs.steady(7), Some(true));
+        assert_eq!(sim.obs.slow_for(7), 0);
     }
 
     #[test]
@@ -853,16 +885,61 @@ mod tests {
         // a few messages every 15 s, never 30 s without any
         let mut sim = Sim::new();
         sim.run(SHAPE_SECS + 1, &[(7, 4, 12, 100)]);
-        assert_eq!(sim.obs.steady(7, SHAPE_SECS), Some(true));
+        assert_eq!(sim.obs.steady(7), Some(true));
         for _ in 0..4 {
             sim.step(&[(7, 2, 4, 100)]);
             sim.run(14, &[(7, 0, 0, 0)]);
         }
-        assert_eq!(sim.obs.steady(7, STOP_SECS), Some(false));
-        assert_eq!(sim.obs.steady(7, SHAPE_SECS), Some(false));
+        assert_eq!(sim.obs.steady(7), Some(false));
+        assert!(sim.obs.slow_for(7) >= STOP_SECS);
         // while its last ten active seconds, spread over a minute, still
         // look like a game's
         let recent = sim.obs.recent(7, SHAPE_SECS).unwrap();
         assert!(recent.rx_per_s >= MP_MIN_RX_PER_S, "{recent:?}");
+    }
+
+    #[test]
+    fn a_game_isnt_slow_before_its_30_s_are_up() {
+        // servers lost for 25 s, then back: not 30 s below a game's rate
+        let mut sim = Sim::new();
+        sim.run(60, &[(7, 13, 30, 100)]);
+        for s in 0..25 {
+            sim.step(&[(7, 1, 0, 100)]);
+            assert!(sim.obs.slow_for(7) < STOP_SECS, "after {s} s");
+        }
+        sim.run(SHAPE_SECS, &[(7, 13, 30, 100)]);
+        assert_eq!(sim.obs.slow_for(7), 0);
+    }
+
+    #[test]
+    fn a_restarted_session_leaves_the_first_behind() {
+        let mut sim = Sim::new();
+        sim.run(100, &[(7, 13, 30, 100)]);
+        let first = sim.obs.restart(7).unwrap();
+        assert_eq!(first.secs, 99);
+        assert_eq!(sim.obs.current(7), None);
+        // a few messages, then a second match
+        sim.step(&[(7, 2, 4, 100)]);
+        sim.run(14, &[(7, 0, 0, 0)]);
+        sim.run(20, &[(7, 13, 30, 100)]);
+        let second = sim.obs.current(7).unwrap();
+        assert_eq!(second.secs, 21);
+        assert_eq!(second.name, "Wow.exe");
+    }
+
+    #[test]
+    fn idle_processes_dont_keep_a_game_out() {
+        // each talked TCP once, then sat there
+        let mut sim = Sim::new();
+        let idle: Vec<(u32, u64, u64, u64)> = (100..100 + 2 * MAX_TRACKED as u32)
+            .map(|t| (t, 1, 0, 100))
+            .collect();
+        sim.step(&idle);
+        let ev = sim.run(20, &[(7, 13, 30, 100)]);
+        assert!(
+            ev.iter()
+                .any(|e| matches!(e, ObsEvent::Seen { tgid: 7, .. })),
+            "{ev:?}"
+        );
     }
 }

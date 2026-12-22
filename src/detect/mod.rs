@@ -610,7 +610,13 @@ impl Detector {
         // own can take the watch from it, or only the first game opened
         // would ever be tuned.
         let menu_only = self.watched.as_ref().is_some_and(|w| w.local);
-        if self.session.is_some() || (self.watched.is_some() && !menu_only) {
+        // A game comes before a game stream, being tuned or being watched:
+        // with one match at a time, a stream would keep every game started
+        // while it runs from being tuned (0.19.3 did). A stream never takes
+        // the watch from a game, not even one in its menu, or the two would
+        // take it from each other for as long as both run.
+        let streaming = self.streaming();
+        if !streaming && (self.session.is_some() || (self.watched.is_some() && !menu_only)) {
             return actions;
         }
         self.passed_over.retain(|_, until| *until > now);
@@ -632,6 +638,17 @@ impl Detector {
                 }
                 v => (v, None),
             };
+            if stream.is_some() && self.watched.is_some() {
+                continue;
+            }
+            if streaming && matches!(verdict, Verdict::Game(_)) {
+                // What a game sends as it launches isn't worth ending the
+                // stream's match for: it can't start one yet.
+                if stream.is_some() || self.just_launched(tgid, procs) {
+                    continue;
+                }
+                actions.extend(self.drop_stream(&name));
+            }
             match verdict {
                 Verdict::Game(reason) if self.check_paths => {
                     if let Some(old) = self.watched.take() {
@@ -678,6 +695,32 @@ impl Detector {
             }
         }
         actions
+    }
+
+    /// Is the match, or the process being watched for one, a game stream?
+    pub fn streaming(&self) -> bool {
+        match (&self.session, &self.watched) {
+            (Some(s), _) => s.info.stream.is_some(),
+            (None, Some(w)) => w.stream.is_some(),
+            (None, None) => false,
+        }
+    }
+
+    /// Let the stream go for the game `name`: its match ends, or it's no
+    /// longer watched. It's a candidate again once the game is done.
+    fn drop_stream(&mut self, name: &str) -> Option<Action> {
+        if let Some(w) = self.watched.take() {
+            self.paths.clear();
+            return Some(Action::Unwatch { tgid: w.tgid });
+        }
+        self.end(format!("a game, {name}, comes before a stream"))
+    }
+
+    /// Too soon after its launch for `tgid` to be in a match?
+    fn just_launched(&self, tgid: u32, procs: &mut dyn ProcessLookup) -> bool {
+        procs
+            .age_secs(tgid)
+            .is_some_and(|a| a < self.cfg.launch_secs as f64)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -822,10 +865,7 @@ impl Detector {
         // launches, sometimes before its menu server is up, so there's
         // no loopback to outweigh them (a 10-second "match" at 11:18 on
         // 2026-11-06). No game is in a match seconds after starting.
-        if procs
-            .age_secs(tgid)
-            .is_some_and(|a| a < self.cfg.launch_secs as f64)
-        {
+        if self.just_launched(tgid, procs) {
             return Vec::new();
         }
         let w = self.watched.take().expect("watched");
@@ -1034,7 +1074,8 @@ impl Detector {
     /// unless there already is one, a UDP game is being checked, or the
     /// process has UDP traffic of its own (a UDP game's side TCP, such as
     /// Deadlock's in its menu: its UDP decides). Taking over from a game
-    /// sitting in its menu, the actions are Unwatch, then Start.
+    /// sitting in its menu, or a game stream, the actions are Unwatch (or
+    /// the stream's End), then Start.
     #[allow(clippy::too_many_arguments)]
     pub fn start_tcp(
         &mut self,
@@ -1047,7 +1088,8 @@ impl Detector {
         ifindex: u32,
     ) -> Vec<Action> {
         let mut out = Vec::new();
-        if self.session.is_some() {
+        let streaming = self.streaming();
+        if self.session.is_some() && !streaming {
             return out;
         }
         let idle = self.cfg.idle_pps as f64;
@@ -1059,6 +1101,7 @@ impl Detector {
             return out;
         }
         match &self.watched {
+            _ if streaming => out.extend(self.drop_stream(&name)),
             Some(w) if w.tgid == tgid || !w.local => return out,
             Some(w) => {
                 out.push(Action::Unwatch { tgid: w.tgid });

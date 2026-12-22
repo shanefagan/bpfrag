@@ -1077,3 +1077,107 @@ fn video_from_anything_else_isnt_a_match_or_logged() {
     assert_eq!(starts(&a).len(), 1, "{a:?}");
     assert_eq!(starts(&a)[0].stream, None);
 }
+
+/// Sunshine streams (`5`), then a game (`1`) is played online as well.
+fn stream_then_game(paths: bool) -> (Sim, Vec<Action>) {
+    let mut sim = if paths {
+        Sim::with_paths(&[1])
+    } else {
+        Sim::new(&[1])
+    };
+    sim.procs.streams.push((5, Stream::Host));
+    sim.arrivals = outside(150.0);
+    let a = sim.run(20, &[(5, 2400, 150, 1300)]);
+    assert_eq!(starts(&a).len(), 1, "{a:?}");
+    let a = sim.run(20, &[(5, 2400, 150, 1300), (1, 64, 64, 200)]);
+    (sim, a)
+}
+
+#[test]
+fn a_game_takes_over_from_a_stream() {
+    for paths in [false, true] {
+        let (sim, a) = stream_then_game(paths);
+        assert!(
+            has(&a, |x| matches!(x, Action::End { session, reason }
+                if session.tgid == 5 && reason == "a game, game1, comes before a stream")),
+            "{a:?}"
+        );
+        let s = starts(&a);
+        assert_eq!(s.len(), 1, "{a:?}");
+        assert_eq!((s[0].tgid, s[0].stream), (1, None));
+        assert_eq!(sim.det.session().unwrap().tgid, 1);
+    }
+}
+
+#[test]
+fn a_stream_has_its_match_back_after_the_game() {
+    let (mut sim, _) = stream_then_game(true);
+    sim.counters.remove(&1);
+    sim.procs.dead.push(1);
+    let a = sim.run(20, &[(5, 2400, 150, 1300)]);
+    assert_eq!(starts(&a).len(), 1, "{a:?}");
+    assert_eq!(sim.det.session().unwrap().tgid, 5);
+}
+
+#[test]
+fn a_game_in_its_menu_and_a_stream_dont_take_turns() {
+    let mut sim = Sim::with_paths(&[1]);
+    sim.procs.streams.push((5, Stream::Host));
+    sim.arrivals = outside(150.0);
+    sim.run(20, &[(5, 2400, 150, 1300)]);
+    sim.arrivals = Arrivals {
+        outside_pps: 0.0,
+        local_pps: 128.0,
+    };
+    let a = sim.run(300, &[(5, 2400, 150, 1300), (1, 64, 64, 200)]);
+    let n = a
+        .iter()
+        .filter(|x| matches!(x, Action::Watch { .. }))
+        .count();
+    assert_eq!(n, 1, "{a:?}");
+    assert!(starts(&a).is_empty(), "{a:?}");
+    // and its match starts when the game's traffic comes from outside
+    sim.arrivals = outside(64.0);
+    let a = sim.run(5, &[(5, 2400, 150, 1300), (1, 64, 64, 200)]);
+    assert_eq!(starts(&a).len(), 1, "{a:?}");
+    assert_eq!(starts(&a)[0].tgid, 1);
+}
+
+#[test]
+fn a_game_launching_doesnt_end_a_stream() {
+    let mut sim = Sim::with_paths(&[1]);
+    sim.procs.streams.push((5, Stream::Client));
+    sim.arrivals = outside(1400.0);
+    video(&mut sim, 5, 20);
+    sim.procs.started.insert(1, sim.now);
+    let both = [(5, 120, 1400, 1400), (1, 64, 64, 200)];
+    let a = sim.run(15, &both);
+    assert!(a.is_empty(), "{a:?}");
+    let a = sim.run(15, &both);
+    assert_eq!(starts(&a)[0].tgid, 1, "{a:?}");
+}
+
+#[test]
+fn a_tcp_game_takes_over_from_a_stream() {
+    let mut sim = Sim::with_paths(&[]);
+    sim.procs.streams.push((5, Stream::Client));
+    sim.arrivals = outside(1400.0);
+    video(&mut sim, 5, 20);
+    let a = sim.det.start_tcp(
+        sim.now,
+        sim.now - 10.0,
+        1,
+        "PoE2".into(),
+        "test".into(),
+        (13.0, 30.0),
+        0,
+    );
+    assert!(
+        matches!(&a[..], [Action::End { session, .. }, Action::Start(s)]
+            if session.tgid == 5 && s.tgid == 1),
+        "{a:?}"
+    );
+    // the stream leaves it alone
+    let a = video(&mut sim, 5, 30);
+    assert!(a.is_empty(), "{a:?}");
+}
