@@ -168,11 +168,30 @@ pub fn run_report(config: Option<&Path>, run_dir: &Path) -> String {
     redact(&out, &host)
 }
 
-/// Replace what identifies the machine or its network: the hostname, the
-/// user part of `/home/<user>` paths, and IPv4, IPv6 and MAC addresses.
+/// Replace what identifies the machine or its network: the hostname, with
+/// or without its domain, the user part of `/home/<user>` and
+/// `/run/media/<user>` paths, and IPv4, IPv6 and MAC addresses.
 pub fn redact(text: &str, hostname: &str) -> String {
-    let s = replace_word(text, hostname, "<host>");
-    let s = redact_home(&s);
+    let mut s = text.to_string();
+    let short = hostname.split('.').next().unwrap_or("");
+    let mut done: Vec<String> = Vec::new();
+    for name in [hostname, short] {
+        // As it is, and as mDNS and NetBIOS write it. Not in any case: a
+        // host left at its distribution's default ("cachyos") would take
+        // the report's "CachyOS" with it.
+        for n in [
+            name.to_string(),
+            name.to_ascii_lowercase(),
+            name.to_ascii_uppercase(),
+        ] {
+            if !done.contains(&n) {
+                s = replace_host(&s, &n);
+                done.push(n);
+            }
+        }
+    }
+    let s = redact_user(&redact_user(&s, "/home/"), "/media/");
+    let s = redact_dashed_macs(&s);
     let mut out = String::with_capacity(s.len());
     let mut token = String::new();
     for c in s.chars() {
@@ -188,9 +207,14 @@ pub fn redact(text: &str, hostname: &str) -> String {
     out
 }
 
+/// The top of the sysctl tree: `vm.dirty_ratio` on a host called "vm" is
+/// the sysctl, not the host with its domain.
+const SYSCTL_ROOTS: &[&str] = &["abi", "debug", "dev", "fs", "kernel", "net", "user", "vm"];
+
 /// Replace `word` where it isn't part of a longer name (so a host called
-/// "arch" doesn't turn `x86_64-arch` into `x86_64-<host>`).
-fn replace_word(s: &str, word: &str, with: &str) -> String {
+/// "arch" doesn't turn `x86_64-arch` into `x86_64-<host>`), together with
+/// the domain after it: "shane-pc.lan", "shane-pc.local".
+fn replace_host(s: &str, word: &str) -> String {
     if word.is_empty() {
         return s.to_string();
     }
@@ -203,24 +227,49 @@ fn replace_word(s: &str, word: &str, with: &str) -> String {
         } else {
             out.chars().last()
         };
-        let after = rest[i + word.len()..].chars().next();
+        let tail = &rest[i + word.len()..];
         out += &rest[..i];
-        if before.is_some_and(is_name) || after.is_some_and(is_name) {
+        let domain = domain_len(tail);
+        let after = tail[domain..].chars().next();
+        let part_of_a_name = before.is_some_and(is_name)
+            // a full stop after it is punctuation, not a name
+            || after.is_some_and(|c| c != '.' && is_name(c))
+            || (domain > 0 && SYSCTL_ROOTS.contains(&word));
+        if part_of_a_name {
             out += word;
+            rest = tail;
         } else {
-            out += with;
+            out += "<host>";
+            rest = &tail[domain..];
         }
-        rest = &rest[i + word.len()..];
     }
     out + rest
 }
 
-fn redact_home(s: &str) -> String {
+/// The length of the domain a name goes on with (".lan", ".home.arpa"),
+/// 0 if it doesn't.
+fn domain_len(s: &str) -> usize {
+    let mut len = 0;
+    while let Some(label) = s[len..].strip_prefix('.') {
+        let n = label
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+            .unwrap_or(label.len());
+        if n == 0 {
+            break;
+        }
+        len += 1 + n;
+    }
+    len
+}
+
+/// The directory after `root` is named after the user: /home/shane,
+/// /run/media/shane (removable disks and game libraries on them).
+fn redact_user(s: &str, root: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
-    while let Some(i) = rest.find("/home/") {
-        out += &rest[..i + "/home/".len()];
-        rest = &rest[i + "/home/".len()..];
+    while let Some(i) = rest.find(root) {
+        out += &rest[..i + root.len()];
+        rest = &rest[i + root.len()..];
         let end = rest
             .find(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
             .unwrap_or(rest.len());
@@ -232,9 +281,59 @@ fn redact_home(s: &str) -> String {
     out + rest
 }
 
+/// MAC addresses written with dashes (aa-bb-cc-dd-ee-ff), which the tokens
+/// below end at.
+fn redact_dashed_macs(s: &str) -> String {
+    const LEN: usize = 17;
+    let b = s.as_bytes();
+    let is_mac = |m: &[u8]| {
+        m.iter().enumerate().all(|(i, c)| {
+            if i % 3 == 2 {
+                *c == b'-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })
+    };
+    // part of something longer (a UUID, a version) if one of these is next
+    let joined = |c: Option<&u8>| c.is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'-');
+    let mut out = String::with_capacity(s.len());
+    let (mut from, mut i) = (0, 0);
+    while i + LEN <= b.len() {
+        let alone = !joined(i.checked_sub(1).and_then(|p| b.get(p))) && !joined(b.get(i + LEN));
+        if alone && is_mac(&b[i..i + LEN]) {
+            out += &s[from..i];
+            out += "<addr>";
+            i += LEN;
+            from = i;
+        } else {
+            i += 1;
+        }
+    }
+    out + &s[from..]
+}
+
+/// systemd names a USB network adapter after its MAC address
+/// (enx001122334455, wlx001122334455): its length if `t` starts with one.
+fn mac_name_len(t: &str) -> Option<usize> {
+    const LEN: usize = 15;
+    let named = ["enx", "wlx", "wwx"].iter().any(|p| t.starts_with(p));
+    let hex = t
+        .get(3..LEN)
+        .is_some_and(|m| m.bytes().all(|b| b.is_ascii_hexdigit()));
+    let ends = t[LEN.min(t.len())..]
+        .chars()
+        .next()
+        .is_none_or(|c| !c.is_ascii_alphanumeric());
+    (named && hex && ends).then_some(LEN)
+}
+
 /// A token is an address if it is (an address followed by) a `/prefix`:
 /// four dotted decimal octets, or hex groups joined by colons.
 fn redact_token(t: &str) -> String {
+    if let Some(n) = mac_name_len(t) {
+        return format!("{}<addr>{}", &t[..3], &t[n..]);
+    }
     // An IPv6 prefix ends in "::" (2001:db8:1::), which the punctuation
     // trim below would cut to a single colon and let through.
     let dotless = t.trim_end_matches('.');
@@ -393,6 +492,43 @@ mod tests {
             "<host>: x86_64-arch archive <host>"
         );
         assert_eq!(redact("vm vm.dirty_ratio", "vm"), "<host> vm.dirty_ratio");
+    }
+
+    #[test]
+    fn a_hostname_goes_with_its_domain_and_in_capitals() {
+        let r = |t| redact(t, "shane-pc");
+        assert_eq!(r("shane-pc.lan is up"), "<host> is up");
+        assert_eq!(r("at shane-pc.home.arpa: hi"), "at <host>: hi");
+        assert_eq!(r("SHANE-PC and shane-pc.local."), "<host> and <host>.");
+        assert_eq!(r("shane-pc."), "<host>.");
+        // the hostname itself can have the domain
+        assert_eq!(
+            redact("pc1.example.org or pc1", "pc1.example.org"),
+            "<host> or <host>"
+        );
+        assert_eq!(
+            redact("- OS: CachyOS\ncachyos kernel", "cachyos"),
+            "- OS: CachyOS\n<host> kernel"
+        );
+    }
+
+    #[test]
+    fn users_disks_and_other_spellings_of_a_mac_are_replaced() {
+        let r = |t| redact(t, "myhost");
+        assert_eq!(
+            r("/run/media/shane/Games/steamapps and /media/shane"),
+            "/run/media/<user>/Games/steamapps and /media/<user>"
+        );
+        assert_eq!(r("mac aa-BB-cc-00-11-22."), "mac <addr>.");
+        assert_eq!(r("é aa-bb-cc-00-11-22 é"), "é <addr> é");
+        assert_eq!(
+            r("enx001122aabbcc: up, wlx001122aabbcc"),
+            "enx<addr>: up, wlx<addr>"
+        );
+        // not MACs
+        for t in ["2026-12-22 aa-bb-cc-dd-ee", "aa-bb-cc-dd-ee-ff-00", "enx0"] {
+            assert_eq!(r(t), t);
+        }
     }
 
     #[test]
