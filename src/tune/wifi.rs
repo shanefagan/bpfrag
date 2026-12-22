@@ -17,6 +17,24 @@ use super::Knobs;
 use super::journal::{Outcome, Saved};
 use crate::net::{self, Iface, nl80211};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Nothing,
+    TurnOff,
+    /// Someone turned it back on after bpfrag turned it off.
+    Theirs,
+}
+
+/// What to do about power save that is `on`, `held` if bpfrag already
+/// turned it off in this match.
+fn step(on: bool, held: bool) -> Step {
+    match (on, held) {
+        (false, _) => Step::Nothing,
+        (true, false) => Step::TurnOff,
+        (true, true) => Step::Theirs,
+    }
+}
+
 impl Knobs {
     pub(super) fn apply_wifi_ps(
         &mut self,
@@ -36,27 +54,35 @@ impl Knobs {
                 }
             };
             wanted.insert(key.clone());
-            if !on {
-                continue; // already off (by us earlier, or by the user)
+            match step(on, self.saved_get(&key).is_some()) {
+                Step::Nothing => continue, // already off (by us earlier, or by the user)
+                Step::Theirs => {
+                    self.theirs(&key, || {
+                        format!(
+                            "{} power save was turned back on by someone else during the \
+                             match; leaving it",
+                            ifc.name
+                        )
+                    });
+                    continue;
+                }
+                Step::TurnOff => {}
             }
             if self.dry_run {
                 changes.push(format!("would turn {} wifi power save off", ifc.name));
                 self.current.insert(key, "off".into());
                 continue;
             }
-            let prev = self.saved_get(&key).cloned();
-            if prev.is_none() {
-                self.save(
-                    &key,
-                    Saved::WifiPs {
-                        ifname: ifc.name.clone(),
-                        enabled: true,
-                    },
-                );
-                if !self.persist() {
-                    self.unsave(&key);
-                    continue;
-                }
+            self.save(
+                &key,
+                Saved::WifiPs {
+                    ifname: ifc.name.clone(),
+                    enabled: true,
+                },
+            );
+            if !self.persist() {
+                self.unsave(&key);
+                continue;
             }
             match nl80211::set_power_save(ifc.ifindex, false) {
                 Ok(()) => {
@@ -64,7 +90,7 @@ impl Knobs {
                     self.current.insert(key, "off".into());
                 }
                 Err(e) => {
-                    self.put_back(&key, prev);
+                    self.unsave(&key);
                     self.warn_once(&format!("w:{key}"), || {
                         format!("{}: cannot turn power save off: {e}", ifc.name)
                     });
@@ -94,4 +120,18 @@ pub(super) fn restore(ifname: &str, enabled: bool) -> Result<Outcome> {
     nl80211::set_power_save(ifc.ifindex, true)
         .with_context(|| format!("re-enabling power save on {ifname}"))?;
     Ok(Outcome::Restored(format!("{ifname} wifi power save on")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn someone_elses_change_stands() {
+        assert_eq!(step(true, false), Step::TurnOff);
+        assert_eq!(step(false, true), Step::Nothing);
+        assert_eq!(step(false, false), Step::Nothing);
+        // 0.19.3 turned it off again at the next tier or path change
+        assert_eq!(step(true, true), Step::Theirs);
+    }
 }

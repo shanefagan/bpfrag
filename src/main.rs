@@ -98,7 +98,7 @@ struct Opts {
     bpftune: Option<BpftuneMode>,
 
     /// Print a stats line to the log every SECS while running.
-    #[clap(long, value_name = "SECS")]
+    #[clap(long, value_name = "SECS", value_parser = seconds)]
     stats: Option<f64>,
 
     /// Don't run: print one line of JSON for a Waybar custom module.
@@ -106,7 +106,7 @@ struct Opts {
     waybar: bool,
 
     /// Don't run: show the running instance's stats every SECS (0 = once).
-    #[clap(long, value_name = "SECS")]
+    #[clap(long, value_name = "SECS", value_parser = seconds)]
     monitor: Option<f64>,
 
     /// Don't run: undo anything a crashed or killed instance left changed.
@@ -138,6 +138,16 @@ struct Opts {
     /// Verbose output (-v debug, -vv trace including libbpf).
     #[clap(short = 'v', long, action = clap::ArgAction::Count)]
     verbose: u8,
+}
+
+/// Seconds between two updates. "inf", "nan" and 1e30 are numbers to Rust,
+/// but not lengths of time: turning one into a Duration panics.
+fn seconds(s: &str) -> std::result::Result<f64, String> {
+    const DAY: f64 = 86_400.0;
+    match s.parse::<f64>() {
+        Ok(v) if (0.0..=DAY).contains(&v) => Ok(v),
+        _ => Err("a number of seconds from 0 to 86400 (a day)".into()),
+    }
 }
 
 impl Opts {
@@ -316,6 +326,24 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intervals_are_lengths_of_time() {
+        for (arg, ok) in [
+            ("0", true),
+            ("0.5", true),
+            ("86400", true),
+            ("inf", false),
+            ("nan", false),
+            ("1e30", false),
+            ("-1", false),
+        ] {
+            for flag in ["--stats", "--monitor"] {
+                let r = Opts::try_parse_from(["bpfrag", &format!("{flag}={arg}")]);
+                assert_eq!(r.is_ok(), ok, "{flag}={arg}");
+            }
+        }
+    }
     use clap::CommandFactory;
 
     #[test]
