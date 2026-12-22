@@ -403,12 +403,17 @@ class Rig:
         here saying why. The reverse-path filter has to be loose there, as
         the server's address is routed through bpfrag0: strict, the kernel
         drops every reply, the game hears nothing, and no match starts (on
-        GitHub's runners, until udev had been waited for). And the server has
-        to have bpfrag2's MAC address as it is now: systemd's udev gives a
+        GitHub's runners, until udev had been waited for). So does the
+        server's, which hears on bpfrag1 from an address it reaches through
+        bpfrag3: its namespace starts with a copy of this machine's setting,
+        and where that's strict (CachyOS) it never answers, with nothing
+        counted as dropped. And the server has to have bpfrag2's MAC address as it is now: systemd's udev gives a
         new virtual link a persistent one a moment after it appears, and the
         kernel ignores what's sent to the old one."""
         mac = Path("/sys/class/net/bpfrag2/address")
+        inside = ("ip", "netns", "exec", "bpfrag-srv", "sysctl")
         settle()
+        run(*inside, "-qw", "net.ipv4.conf.bpfrag1.rp_filter=2")
         before = reverse_path_drops()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.bind(("10.99.0.1", 0))
@@ -426,6 +431,8 @@ class Rig:
                     settle()
         conf = Path("/proc/sys/net/ipv4/conf")
         rpf = {i: (conf / i / "rp_filter").read_text().strip() for i in ("all", "bpfrag2")}
+        for i in ("all", "bpfrag1"):
+            rpf[f"server's {i}"] = run(*inside, "-n", f"net.ipv4.conf.{i}.rp_filter").strip()
         raise AssertionError(
             f"the server's echo never came back through bpfrag2 (rp_filter {rpf}; "
             f"{reverse_path_drops() - before} dropped by the reverse-path filter)"
