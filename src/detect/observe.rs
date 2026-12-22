@@ -10,7 +10,9 @@
 //!   path, the allow list) and it keeps talking TCP both ways for
 //!   `SEEN_SECS`. With "tune", the daemon then asks [`Observer::recent`]
 //!   every second whether its traffic looks like a multiplayer game's
-//!   ([`Summary::looks_multiplayer`]), and tunes it like a match if so.
+//!   ([`Summary::looks_multiplayer`]) and [`Observer::steady`] whether it
+//!   keeps a game's rate second by second, and tunes it like a match if
+//!   so, until the last `STOP_SECS` seconds fall below that rate.
 //! - `BPFRAG_OBSERVE=1` in a process's environment ([`super::tagged`]):
 //!   its UDP and its TCP, whatever they look like, one way or both. A
 //!   session is reported once it has had traffic for `SEEN_SECS`, or when
@@ -22,7 +24,7 @@
 //! calls, not packets: a TCP call can carry several segments, and one read
 //! several messages (a UDP call is one datagram).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::Sample;
 
@@ -37,6 +39,13 @@ const MAX_SECONDS: usize = 7200;
 /// Seconds of a TCP game's traffic judged for "looks like a multiplayer
 /// game".
 pub const SHAPE_SECS: usize = 10;
+/// Seconds, every one counted, below a game's rate that end a TCP match.
+/// Trackmania in solo play (2026-12-21) talks to its servers every 15 s or
+/// so, never 30 s without TCP, and a match that started on a burst of it
+/// lasted 25 minutes. Path of Exile 2 never had a 30 s stretch below 30
+/// messages a second in (median second) and 9 out, over 22 sessions
+/// (2026-12-13 to -21, 14 hours): its loading screens are seconds long.
+pub const STOP_SECS: usize = 30;
 
 /// What a multiplayer game's TCP looks like, from Path of Exile 2
 /// (2026-11-14, 21 minutes: the server 30 messages a second of about 160
@@ -200,6 +209,10 @@ struct Track {
     rx_calls: u64,
     tx_bytes: u64,
     rx_bytes: u64,
+    /// Calls each way in each of the last seconds, quiet ones too (`tx`
+    /// and `rx` keep only active seconds, which for traffic every 15 s
+    /// span minutes).
+    wall: VecDeque<(f64, f64)>,
 }
 
 impl Track {
@@ -219,6 +232,7 @@ impl Track {
             rx_calls: 0,
             tx_bytes: 0,
             rx_bytes: 0,
+            wall: VecDeque::new(),
         }
     }
 
@@ -356,6 +370,10 @@ impl Observer {
             if t.game.is_none() {
                 continue; // not active yet, so not classified yet
             }
+            if t.wall.len() == STOP_SECS {
+                t.wall.pop_front();
+            }
+            t.wall.push_back((tx as f64 / dt, rx as f64 / dt));
             if active {
                 t.active_run += 1;
                 t.quiet_run = 0;
@@ -431,6 +449,20 @@ impl Observer {
             .get(&tgid)
             .filter(|t| t.seen && t.tx.len() >= n)
             .map(|t| t.recent(n))
+    }
+
+    /// Over the last `n` seconds, every one counted (quiet ones as none),
+    /// did the median second have a multiplayer game's rate: 5 messages or
+    /// more coming in and 1 going out? None until a reported session has
+    /// `n` seconds (at most `STOP_SECS`).
+    pub fn steady(&self, tgid: u32, n: usize) -> Option<bool> {
+        let t = self
+            .tracks
+            .get(&tgid)
+            .filter(|t| t.seen && t.wall.len() >= n)?;
+        let last = t.wall.iter().skip(t.wall.len() - n);
+        let (tx, rx): (Vec<f64>, Vec<f64>) = last.copied().unzip();
+        Some(median(&rx) >= MP_MIN_RX_PER_S && median(&tx) >= MP_MIN_TX_PER_S)
     }
 
     /// A reported session so far, as its summary will read.
@@ -801,5 +833,36 @@ mod tests {
         assert_eq!(obs.watching(), vec![(5, "PoE2".to_string())]);
         assert_eq!(obs.finish().len(), 1);
         assert!(obs.watching().is_empty());
+    }
+
+    #[test]
+    fn a_game_rate_is_steady_second_by_second() {
+        // Path of Exile 2: 30 in, 13 out, every second (the first second
+        // only starts the count)
+        let mut sim = Sim::new();
+        sim.run(SHAPE_SECS + 1, &[(7, 13, 30, 100)]);
+        assert_eq!(sim.obs.steady(7, SHAPE_SECS), Some(true));
+        assert_eq!(sim.obs.steady(7, STOP_SECS), None, "not 30 s yet");
+        sim.run(STOP_SECS, &[(7, 13, 30, 100)]);
+        assert_eq!(sim.obs.steady(7, STOP_SECS), Some(true));
+    }
+
+    #[test]
+    fn a_few_messages_every_15_s_arent_a_game_rate() {
+        // Trackmania in solo play (2026-12-21): a burst as it starts, then
+        // a few messages every 15 s, never 30 s without any
+        let mut sim = Sim::new();
+        sim.run(SHAPE_SECS + 1, &[(7, 4, 12, 100)]);
+        assert_eq!(sim.obs.steady(7, SHAPE_SECS), Some(true));
+        for _ in 0..4 {
+            sim.step(&[(7, 2, 4, 100)]);
+            sim.run(14, &[(7, 0, 0, 0)]);
+        }
+        assert_eq!(sim.obs.steady(7, STOP_SECS), Some(false));
+        assert_eq!(sim.obs.steady(7, SHAPE_SECS), Some(false));
+        // while its last ten active seconds, spread over a minute, still
+        // look like a game's
+        let recent = sim.obs.recent(7, SHAPE_SECS).unwrap();
+        assert!(recent.rx_per_s >= MP_MIN_RX_PER_S, "{recent:?}");
     }
 }

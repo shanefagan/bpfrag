@@ -203,7 +203,13 @@ Path of Exile 2: TCP for 1h02m01s: typically 13 sends/s and 30 receives/s, 11 an
 
 A TCP game's match is simpler than a UDP one: it's held at the
 competitive tier (or `pin_tier`) from start to end, and ends when the game
-exits or its TCP goes quiet for 30 seconds. Its packets are marked like a
+exits, its TCP goes quiet for 30 seconds, or, from 0.19.4, its last 30
+seconds fall below a game's rate (the median second under 5 messages in or
+1 out, quiet seconds counted). Trackmania in solo play talks to its
+servers every 15 seconds or so, never quiet for 30, and a match that
+started on a burst of it lasted 25 minutes; Path of Exile 2 never came
+near the rate in 14 hours. The start counts every second the same way:
+the last 10 must keep a game's rate, not only the last 10 with traffic. Its packets are marked like a
 UDP game's: every TCP connection the game sends on, matched by the whole
 connection (addresses and ports), since a game that opens a new connection
 per zone leaves local ports behind that other processes soon reuse. Bulk

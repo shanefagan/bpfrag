@@ -96,7 +96,8 @@ match to another tier and its settings have been re-applied.
 **`MatchEnded(u pid, s game, s reason, t duration_secs, s peak_tier,
 s experiment, a{sv} health)`**, after the match's settings have been
 restored. `reason` is what ended it: `game exited`, `netcode quiet for 15s`,
-`no TCP traffic for 30s` (a game that talks TCP), or `bpfrag stopped` when
+`no TCP traffic for 30s` or `its TCP below a game's rate for 30s` (a game
+that talks TCP), or `bpfrag stopped` when
 the daemon shuts down mid-match. `health` holds the match's connection
 health, the same numbers as the log line (see
 [measuring.md](measuring.md)); a key is missing when there is nothing to

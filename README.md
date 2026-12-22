@@ -99,8 +99,8 @@ after 15 quiet seconds, or once its traffic stays on the machine for 6
 seconds. A game that talks TCP instead (Path of Exile 2, World of
 Warcraft, older games) is tuned too, once its traffic looks like a
 multiplayer game's: steady, both ways, small messages, to a server
-elsewhere. It stays at the competitive tier until it exits or goes quiet
-for 30 seconds. Game streaming clients and hosts (chiaki-ng, Moonlight,
+elsewhere. It stays at the competitive tier until it exits, or its
+traffic goes quiet or slows below a game's for 30 seconds. Game streaming clients and hosts (chiaki-ng, Moonlight,
 Steam Link, Sunshine) are known by name and tuned like a game while they
 stream ([game streaming](docs/detection.md#game-streaming)). To log one
 game's UDP and TCP, whatever they look like, put `BPFRAG_OBSERVE=1
