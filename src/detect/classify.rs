@@ -593,7 +593,7 @@ pub fn process_age(root: &Path, pid: u32) -> Option<f64> {
         .ok()?;
     // SAFETY: sysconf has no preconditions
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    (hz > 0).then(|| uptime - start as f64 / hz as f64)
+    (hz > 0).then_some(uptime - start as f64 / hz as f64)
 }
 
 #[cfg(test)]

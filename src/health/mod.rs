@@ -94,12 +94,12 @@ impl Gaps {
 
     /// Mean jitter (µs): how much a gap differs from the one before.
     pub fn jitter_us(&self) -> Option<f64> {
-        (self.jitter_n > 0).then(|| self.sum_jitter_ns as f64 / self.jitter_n as f64 / 1e3)
+        (self.jitter_n > 0).then_some(self.sum_jitter_ns as f64 / self.jitter_n as f64 / 1e3)
     }
 
     /// Mean gap at game rate (µs).
     pub fn mean_gap_us(&self) -> Option<f64> {
-        (self.fine_n > 0).then(|| self.sum_gap_ns as f64 / self.fine_n as f64 / 1e3)
+        (self.fine_n > 0).then_some(self.sum_gap_ns as f64 / self.fine_n as f64 / 1e3)
     }
 
     fn add_fine(&mut self, o: &Gaps) {
