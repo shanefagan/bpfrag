@@ -407,5 +407,31 @@ mod tests {
             man.contains(&format!("\"bpfrag {ver}\"")),
             "dist/bpfrag.8 is not {ver}"
         );
+        assert!(
+            ARCH_RELEASE.contains(&format!("\npkgver={ver}\n")),
+            "packaging/arch/PKGBUILD.release is not {ver}"
+        );
+    }
+
+    const ARCH_GIT: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/packaging/arch/PKGBUILD"
+    ));
+    const ARCH_RELEASE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/packaging/arch/PKGBUILD.release"
+    ));
+
+    /// A PKGBUILD has to stand on its own, so there are two: they differ in
+    /// where the source comes from, and build and ship the same files.
+    #[test]
+    fn both_arch_packages_are_built_the_same_way() {
+        let steps = |s: &'static str| &s[s.find("\nprepare() {").expect("prepare()")..];
+        assert_eq!(steps(ARCH_GIT), steps(ARCH_RELEASE));
+        for field in ["pkgdesc=", "license=", "depends=", "optdepends=", "backup="] {
+            let line = |s: &'static str| s.lines().find(|l| l.starts_with(field));
+            assert!(line(ARCH_GIT).is_some(), "no {field}");
+            assert_eq!(line(ARCH_GIT), line(ARCH_RELEASE));
+        }
     }
 }

@@ -2,7 +2,8 @@
 #
 # Builds bpfrag from the git checkout this PKGBUILD lives in:
 #   cd packaging/arch && makepkg -si
-# Only committed changes are built (makepkg clones the local repo).
+# Only committed changes are built (makepkg clones the local repo). For the
+# package on the release pages, see PKGBUILD.release.
 
 pkgname=bpfrag-git
 _pkgname=bpfrag
@@ -25,6 +26,7 @@ install=bpfrag.install
 options=('!lto' '!debug')
 source=("$_pkgname::git+file://${startdir}/../..")
 sha256sums=('SKIP')
+_srcdir=$_pkgname
 
 pkgver() {
   cd "$_pkgname"
@@ -34,27 +36,27 @@ pkgver() {
 }
 
 prepare() {
-  cd "$_pkgname"
+  cd "$_srcdir"
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
-  cd "$_pkgname"
+  cd "$_srcdir"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release
 }
 
 check() {
-  cd "$_pkgname"
+  cd "$_srcdir"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo test --frozen --release
 }
 
 package() {
-  cd "$_pkgname"
+  cd "$_srcdir"
   install -Dm755 target/release/bpfrag "$pkgdir/usr/bin/bpfrag"
   install -Dm644 dist/bpfrag.service "$pkgdir/usr/lib/systemd/system/bpfrag.service"
   install -Dm644 dist/bpfrag.default "$pkgdir/etc/default/bpfrag"

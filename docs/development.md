@@ -63,7 +63,8 @@ src/cli/selftest.rs          --selftest: BPF_PROG_TEST_RUN packet vectors
 src/cli/report.rs            --report: diagnostics for a bug report, addresses removed
 
 dist/                        systemd unit, man page, /etc/default file, example config
-packaging/arch/              PKGBUILD (bpfrag-git) + install hook
+packaging/arch/              PKGBUILD (bpfrag-git, from a checkout), PKGBUILD.release and
+                             build.sh (the release package), install hook
 packaging/debian/            changelog + postinst for cargo-deb ([package.metadata.deb])
 packaging/rpm/               spec, build.sh (vendored, offline), rpmlintrc
 packaging/release-files.md   what each release file is for (CI adds it to the release notes)
@@ -79,8 +80,8 @@ docs/scripts/matches.py      the log as a CSV of matches (tests: test_matches.py
 docs/scripts/graphs.py       graphs from match timelines (docs/images)
 AGENTS.md                    notes for coding agents (CLAUDE.md imports it)
 .github/workflows/ci.yml     the justfile's recipes: fmt, clippy, tests, --selftest and
-                             the e2e rig as root, MSRV check, .deb/.rpm builds,
-                             releases on tags
+                             the e2e rig as root, MSRV check, .deb/.rpm/Arch
+                             package builds, releases on tags
 .github/ISSUE_TEMPLATE/      bug report (asks for --report) and feature request forms
 .github/pull_request_template.md  testing and scope checklist
 ```
@@ -197,12 +198,13 @@ Side-by-side numbers for each release are in [findings.md](findings.md#overhead)
 ```sh
 just deb          # .deb in target/debian/ (needs cargo-deb); just deb-lint, just deb-smoke
 just rpm          # .rpm and .src.rpm in target/rpm/; just srpm, just rpm-lint, just rpm-smoke
+just arch         # Arch package in target/arch/, for any x86-64 CPU; just arch-lint, just arch-smoke
 just tarball      # binary, unit, man page, configs and licences, for any glibc distro
 ```
 
-`deb-smoke` and `rpm-smoke` install the package, run it and remove it, so
-they're for a container or a VM; CI runs them in Ubuntu 22.04 and Fedora
-containers.
+`deb-smoke`, `rpm-smoke` and `arch-smoke` install the package, run it and
+remove it, so they're for a container or a VM; CI runs them in Ubuntu
+22.04, Fedora and Arch containers.
 
 Distributions don't need just: bpfrag builds with `cargo build --release`,
 and `just install` (with `DESTDIR` and `PREFIX`, or `SYSCONFDIR`, `UNITDIR`
@@ -224,11 +226,20 @@ Notes per distribution:
 - **Fedora:** `sudo dnf install rpm-build git && sudo dnf builddep
   packaging/rpm/bpfrag.spec`. `packaging/rpm/build.sh --srpm` stops at
   the `.src.rpm`, for COPR or mock.
-- **Arch, CachyOS:** makepkg compiles with `/etc/makepkg.conf`'s flags,
-  and CachyOS's are for the build machine's CPU (AVX-512 on Zen 4), so a
-  package built there crashes with SIGILL on older CPUs. For one to share:
-  `RUSTFLAGS="-C target-cpu=x86-64-v2" CFLAGS="-O2 -march=x86-64-v2
-  -mtune=generic" makepkg -f`.
+- **Arch, CachyOS:** there are two packages. `packaging/arch/PKGBUILD` is
+  `bpfrag-git`, from your checkout. It's compiled with
+  `/etc/makepkg.conf`'s flags, and CachyOS's are for the build machine's
+  CPU (AVX-512 on Zen 4), so a package built there crashes with SIGILL on
+  older CPUs. Flags set in the environment don't change that: makepkg
+  reads `makepkg.conf` after them. For one to share, `just arch` builds
+  the release package, `bpfrag`, in `target/arch/` for any x86-64 CPU,
+  with flags of its own. It needs `base-devel`, `clang` and cargo, and
+  can't run as root. CI builds it in a plain Arch container, checks it
+  with namcap and installs it.
+- **Arch, from `just install` to the package:** pacman won't replace files
+  it didn't install. `sudo pacman -U --overwrite '*[Bb]pfrag*'
+  ./bpfrag-*.pkg.tar.zst` does, once. A config you've edited stays, with
+  the package's next to it as `.pacnew`.
 
 
 ## Releasing
@@ -241,13 +252,14 @@ git push origin main v0.2.0
 ```
 
 `just bump` runs `packaging/bump-version.sh`, which updates `Cargo.toml`,
-`Cargo.lock`, the RPM spec, the Debian changelog and the man page; a unit
-test fails if any of them disagree. For a `v*` tag, CI runs everything as
+`Cargo.lock`, the RPM spec, the Debian changelog, the Arch package's
+`PKGBUILD.release` and the man page; a unit test fails if any of them
+disagree. For a `v*` tag, CI runs everything as
 usual, checks the tag matches `Cargo.toml` (`just check-tag`), and
 publishes a GitHub release. The tag's message becomes the
 release notes, and the release carries the `.deb`, `.rpm`, `.src.rpm`, the
-vendored-crates tarball the spec needs, the binary tarball and
-`SHA256SUMS`.
+Arch `.pkg.tar.zst`, the vendored-crates tarball the spec needs, the
+binary tarball and `SHA256SUMS`.
 
 To redo a tag, write the notes to a file and `git tag -s -f -F notes.md
 v0.2.0`. Copying them out of the old tag with `--format='%(contents)'`

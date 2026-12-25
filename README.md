@@ -259,16 +259,19 @@ that.
 ## Install
 
 Every [release](https://github.com/shanefagan/bpfrag/releases) has a `.deb`
-(Debian 12+, Ubuntu 22.04+), an `.rpm` (current Fedora) and a binary tarball
-that runs on any x86-64 distro with glibc 2.35 or newer and libdbus, all on
-kernel 6.6 or newer.
+(Debian 12+, Ubuntu 22.04+), an `.rpm` (current Fedora), an Arch package
+and a binary tarball that runs on any x86-64 distro with glibc 2.35 or
+newer and libdbus, all on kernel 6.6 or newer.
 
 Which file to download:
 
 - **Debian, Ubuntu and derivatives:** `bpfrag_<version>-1_amd64.deb`
 - **Fedora, Nobara, Bazzite:** `bpfrag-<version>-1.fc<NN>.x86_64.rpm`
   (`rpm-ostree install` it on Bazzite)
-- **Anything else** (Arch, CachyOS, openSUSE...):
+- **Arch, CachyOS, EndeavourOS:** `bpfrag-<version>-1-x86_64.pkg.tar.zst`
+  (from 0.19.5). Download it, then `sudo pacman -U ./bpfrag-*.pkg.tar.zst`:
+  given a link, pacman turns down a package that isn't signed
+- **Anything else** (openSUSE, Void...):
   `bpfrag-<version>-x86_64-linux.tar.gz`, then copy the files into
   place and run `sudo systemctl enable --now bpfrag` yourself
 
@@ -291,7 +294,7 @@ bindgen), libelf, libdbus and zlib. Packaging files are in
 `packaging/`:
 
 - **Arch, CachyOS, EndeavourOS:** `cd packaging/arch && makepkg -si`
-  builds a package from what's committed.
+  builds a package from what's committed, for your CPU.
 - **Debian, Ubuntu:** `cargo deb --locked` (with
   [cargo-deb](https://github.com/kornelski/cargo-deb)), then
   `sudo apt install ./target/debian/bpfrag_*.deb`.

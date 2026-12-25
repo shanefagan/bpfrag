@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
-# Every push runs the tests and builds the .deb, .rpm and binary tarball.
+# Every push runs the tests and builds the .deb, .rpm, Arch package and
+# binary tarball.
 # Pushing a tag vX.Y.Z (see `just bump`) also publishes them as a GitHub
 # release.
 #
@@ -153,10 +154,38 @@ jobs:
             target/rpm/SRPMS/*.rpm
             target/rpm/SOURCES/*-vendor.tar.xz
 
+  arch:
+    # A plain Arch container, so the package is linked against Arch's own
+    # libraries (CachyOS and EndeavourOS have the same ones).
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - name: Install build dependencies
+        # One full upgrade: Arch doesn't support installing on top of an
+        # older system.
+        run: pacman -Syu --noconfirm --needed git just namcap rust clang dbus libelf zlib
+      - uses: actions/checkout@v7
+      - name: A user to build as
+        # makepkg refuses to run as root
+        run: |
+          useradd -m builder
+          chown -R builder .
+      - name: Build the package
+        run: sudo -Hu builder just arch
+      - name: Lint
+        run: sudo -Hu builder just arch-lint
+      - name: Install, run the installed binary, remove
+        run: just arch-smoke
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bpfrag-arch
+          path: target/arch/*.pkg.tar.zst
+          if-no-files-found: error
+
   release:
     # A vX.Y.Z tag publishes everything the jobs above built.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [supply-chain, test, msrv, deb, rpm]
+    needs: [supply-chain, test, msrv, deb, rpm, arch]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

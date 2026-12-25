@@ -142,21 +142,23 @@ found them; a fixture checks.
 
 - .deb: `[package.metadata.deb]` in Cargo.toml plus `packaging/debian/`.
   .rpm: `packaging/rpm/bpfrag.spec`, built offline from a vendored-crates
-  tarball by `packaging/rpm/build.sh`. Arch: `packaging/arch/PKGBUILD`.
+  tarball by `packaging/rpm/build.sh`. Arch: `packaging/arch/PKGBUILD`
+  builds a checkout (`bpfrag-git`), `PKGBUILD.release` the release
+  (`just arch`); their build steps have to stay the same.
 - Releases: `just bump`, commit, tag `vX.Y.Z`, push; CI builds and
   publishes the GitHub release (see `docs/development.md`, "Releasing").
 - `just install` is the list of files a package ships (binary, unit, man
   page, D-Bus policy, default config). A new shipped file goes there, in
-  `[package.metadata.deb]` assets, the RPM spec, the PKGBUILD and
+  `[package.metadata.deb]` assets, the RPM spec, both PKGBUILDs and
   `just tarball`.
 - `packaging/release-files.md` says what each release file is for, and
   CI appends it to every release's notes. A new or renamed release file
   goes there and in the README's Install section.
 - makepkg rewrites `pkgver` in the PKGBUILD on every build; don't commit
   that change on its own.
-- Packages built on CachyOS carry its CPU-specific flags (AVX-512 on
-  Zen 4) and crash on older CPUs; see docs/development.md ("Packages")
-  for portable flags.
+- A `bpfrag-git` package built on CachyOS carries its CPU-specific flags
+  (AVX-512 on Zen 4) and crashes on older CPUs; `just arch` is for any
+  x86-64 CPU (docs/development.md, "Packages").
 
 ## Commits
 

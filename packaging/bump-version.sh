@@ -9,7 +9,8 @@
 #   git push origin main v0.2.0      # CI builds the packages and the release
 #
 # Updates Cargo.toml and Cargo.lock, the RPM spec (Version, Release,
-# %changelog), the Debian changelog and the man page header. A unit test
+# %changelog), the Debian changelog, the Arch package's pkgver and pkgrel
+# (PKGBUILD.release) and the man page header. A unit test
 # fails if any of them disagree, and CI refuses a tag that doesn't match.
 set -eu
 
@@ -43,6 +44,8 @@ entry="* $(LC_ALL=C date +'%a %b %d %Y') $maint - $new-1\\
 sed -i "/^%changelog/a\\
 $entry\\
 " "$spec"
+
+sed -i -e "s/^pkgver=.*/pkgver=$new/" -e 's/^pkgrel=.*/pkgrel=1/' packaging/arch/PKGBUILD.release
 
 deb=packaging/debian/changelog
 {

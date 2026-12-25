@@ -79,7 +79,8 @@ out), the bar is a visible effect.
 ## Maybe: reach
 
 - **Other distributions' package repositories** (AUR, COPR, a PPA), once
-  1.0 gives them something stable to carry.
+  1.0 gives them something stable to carry. The AUR could come sooner:
+  `packaging/arch/PKGBUILD.release` is most of what it needs.
 - **Results from more than one machine.** Every finding so far is one
   desktop (wired and Wi-Fi), mostly one game. A documented way to share a
   set of timelines (already free of addresses) would test whether the

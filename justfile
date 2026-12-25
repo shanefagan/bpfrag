@@ -129,7 +129,7 @@ uninstall:
         "{{ destdir }}{{ dbusdir }}/com.performativenonsense.Bpfrag1.conf"
     @echo "Left {{ sysconfdir }}/default/bpfrag and {{ sysconfdir }}/bpfrag/ in place."
 
-# ---- packages: CI's deb and rpm jobs run these -----------------------------
+# ---- packages: CI's deb, rpm and arch jobs run these -----------------------
 
 # Debian/Ubuntu package in target/debian/ (needs cargo-deb)
 deb:
@@ -178,6 +178,27 @@ rpm-smoke:
     bpfrag --version
     bpfrag --dump-config >/dev/null
     {{ sudo }} dnf -y remove bpfrag
+
+# Arch package in target/arch/, from committed files, for any x86-64 CPU (not as root)
+arch *args:
+    packaging/arch/build.sh {{ args }}
+
+# namcap on the Arch package and both PKGBUILDs; its errors fail, its warnings don't
+arch-lint:
+    #!/bin/sh
+    set -eu
+    out=$(namcap packaging/arch/PKGBUILD target/arch/PKGBUILD target/arch/*.pkg.tar.zst)
+    echo "$out"
+    ! echo "$out" | grep -q ' E: '
+
+# Install the Arch package, run it, remove it (root; for a container or VM)
+arch-smoke:
+    {{ sudo }} pacman -U --noconfirm target/arch/*.pkg.tar.zst
+    bpfrag --version
+    bpfrag --dump-config >/dev/null
+    {{ sudo }} pacman -Rns --noconfirm bpfrag
+    test ! -e /usr/bin/bpfrag
+    test ! -e /etc/bpfrag
 
 # ---- releases --------------------------------------------------------------
 
