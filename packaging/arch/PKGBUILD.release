@@ -10,7 +10,7 @@
 
 pkgname=bpfrag
 _pkgname=bpfrag
-pkgver=0.19.4
+pkgver=0.19.5
 pkgrel=1
 pkgdesc="eBPF-driven, self-reverting network tuning for competitive gaming"
 url="https://github.com/shanefagan/bpfrag"

@@ -10,7 +10,7 @@
 %global _lto_cflags %{nil}
 
 Name:           bpfrag
-Version:        0.19.4
+Version:        0.19.5
 Release:        1%{?dist}
 Summary:        eBPF network tuning for competitive gaming that undoes itself
 
@@ -117,6 +117,9 @@ fi
 %config(noreplace) %{_sysconfdir}/default/bpfrag
 
 %changelog
+* Fri Dec 25 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.5-1
+- An Arch package on every release.
+
 * Tue Dec 22 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.4-1
 - A game takes over from a game stream; TCP matches end after a full 30 slow seconds; --report hides more of what names a machine; fixes from a full review.
 
