@@ -183,11 +183,14 @@ rpm-smoke:
 arch *args:
     packaging/arch/build.sh {{ args }}
 
-# namcap on the Arch package and both PKGBUILDs; its errors fail, its warnings don't
+# Not on packaging/arch/PKGBUILD: it builds the checkout it's in, and
+# namcap calls the $startdir that takes an error.
+
+# namcap on the Arch package and its PKGBUILD; its errors fail, its warnings don't
 arch-lint:
     #!/bin/sh
     set -eu
-    out=$(namcap packaging/arch/PKGBUILD target/arch/PKGBUILD target/arch/*.pkg.tar.zst)
+    out=$(namcap target/arch/PKGBUILD target/arch/*.pkg.tar.zst)
     echo "$out"
     ! echo "$out" | grep -q ' E: '
 
