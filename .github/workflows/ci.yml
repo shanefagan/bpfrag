@@ -2,8 +2,8 @@
 #
 # Every push runs the tests and builds the .deb, .rpm, Arch package and
 # binary tarball.
-# Pushing a tag vX.Y.Z (see `just bump`) also publishes them as a GitHub
-# release.
+# Pushing a tag vX.Y.Z (see `just bump`) also puts them into a draft of a
+# GitHub release, which `just sign` signs and publishes.
 #
 # Every build and test step is a recipe in the justfile, so CI runs what a
 # developer runs (`just ci` is the test job). Steps here only install
@@ -183,12 +183,16 @@ jobs:
           if-no-files-found: error
 
   release:
-    # A vX.Y.Z tag publishes everything the jobs above built.
+    # A vX.Y.Z tag drafts a release with everything the jobs above built, and
+    # records that it was built here. The key that signs it isn't here: that is
+    # what `just sign` is for.
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [supply-chain, test, msrv, deb, rpm, arch]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write # to sign the record of the build
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - name: Install just
@@ -198,7 +202,17 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-      - name: Publish the release
+      - name: Collect the files
+        run: |
+          mkdir release
+          find artifacts -type f -exec mv -t release/ {} +
+          (cd release && sha256sum -- * > SHA256SUMS)
+      # Anyone can then check that a file was built here:
+      # gh attestation verify FILE -R shanefagan/bpfrag
+      - uses: actions/attest-build-provenance@8beda2b7ed98355c0e97c0a63bec38ae472e66c4 # v4
+        with:
+          subject-path: release/*
+      - name: Draft the release
         # The release notes are the annotated tag's message, without its
         # signature. checkout can leave the tag as a plain ref, so fetch the
         # tag object itself. Not gh's --notes-from-tag: with --repo it never
@@ -214,8 +228,6 @@ jobs:
           fi
           printf '\n' >> notes.md
           cat packaging/release-files.md >> notes.md
-          mkdir release
-          find artifacts -type f -exec mv -t release/ {} +
-          (cd release && sha256sum -- * > SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --title "bpfrag ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag release/*
+            --title "bpfrag ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag --draft release/*
+          echo "::notice::To sign and publish it, on your computer: just sign $GITHUB_REF_NAME"

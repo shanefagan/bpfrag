@@ -270,12 +270,13 @@ Which file to download:
   (`rpm-ostree install` it on Bazzite)
 - **Arch, CachyOS, EndeavourOS:** `bpfrag-<version>-1-x86_64.pkg.tar.zst`
   (from 0.19.5). Download it, then `sudo pacman -U ./bpfrag-*.pkg.tar.zst`:
-  given a link, pacman turns down a package that isn't signed
+  given a link, pacman wants the key it's signed with in its own keyring
 - **Anything else** (openSUSE, Void...):
   `bpfrag-<version>-x86_64-linux.tar.gz`, then copy the files into
   place and run `sudo systemctl enable --now bpfrag` yourself
 
-The rest are for checking downloads (`SHA256SUMS`), debugging
+The rest are for checking downloads (`SHA256SUMS`, and a signature for each
+file from the first release after 0.19.5 on), debugging
 (`-debuginfo`, `-debugsource`) and rebuilding (`.src.rpm`, the vendored
 crates); [packaging/release-files.md](packaging/release-files.md), which
 every release page repeats, says what each one is.

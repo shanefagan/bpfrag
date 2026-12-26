@@ -145,8 +145,10 @@ found them; a fixture checks.
   tarball by `packaging/rpm/build.sh`. Arch: `packaging/arch/PKGBUILD`
   builds a checkout (`bpfrag-git`), `PKGBUILD.release` the release
   (`just arch`); their build steps have to stay the same.
-- Releases: `just bump`, commit, tag `vX.Y.Z`, push; CI builds and
-  publishes the GitHub release (see `docs/development.md`, "Releasing").
+- Releases: `just bump`, commit, signed tag `vX.Y.Z`, push; CI builds a
+  draft of the GitHub release, and Shane signs and publishes it with
+  `just sign vX.Y.Z` (see `docs/development.md`, "Releasing"). It uses his
+  key and can't be undone, so an agent runs it only if he asked for that.
 - `just install` is the list of files a package ships (binary, unit, man
   page, D-Bus policy, default config). A new shipped file goes there, in
   `[package.metadata.deb]` assets, the RPM spec, both PKGBUILDs and

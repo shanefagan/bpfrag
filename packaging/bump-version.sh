@@ -57,5 +57,6 @@ deb=packaging/debian/changelog
 sed -i "1s/^\.TH BPFRAG 8 \"[^\"]*\" \"bpfrag [^\"]*\"/.TH BPFRAG 8 \"$(date +%Y-%m)\" \"bpfrag $new\"/" dist/bpfrag.8
 
 echo "bpfrag $old -> $new. Next:"
-echo "  git commit -am \"Release $new\" && git tag -a v$new   # message = release notes"
+echo "  git commit -am \"Release $new\" && git tag -s v$new   # message = release notes"
 echo "  git push origin main v$new"
+echo "  just sign v$new   # waits for CI, signs what it built, publishes it"

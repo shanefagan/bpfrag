@@ -247,8 +247,9 @@ Notes per distribution:
 ```sh
 just bump 0.2.0 "One line about what changed"
 git commit -am "Release 0.2.0"
-git tag -a v0.2.0            # the tag message becomes the release notes
+git tag -s v0.2.0            # the tag message becomes the release notes
 git push origin main v0.2.0
+just sign v0.2.0             # waits for CI, signs what it built, publishes it
 ```
 
 `just bump` runs `packaging/bump-version.sh`, which updates `Cargo.toml`,
@@ -256,10 +257,22 @@ git push origin main v0.2.0
 `PKGBUILD.release` and the man page; a unit test fails if any of them
 disagree. For a `v*` tag, CI runs everything as
 usual, checks the tag matches `Cargo.toml` (`just check-tag`), and
-publishes a GitHub release. The tag's message becomes the
-release notes, and the release carries the `.deb`, `.rpm`, `.src.rpm`, the
+leaves a draft of a GitHub release. The tag's message becomes the
+release notes, and the draft carries the `.deb`, `.rpm`, `.src.rpm`, the
 Arch `.pkg.tar.zst`, the vendored-crates tarball the spec needs, the
-binary tarball and `SHA256SUMS`.
+binary tarball and `SHA256SUMS`. For each of them GitHub keeps a signed
+record of the commit and workflow that built it.
+
+`just sign` does the rest, on the computer that has the signing key. It
+runs [tagalong](https://github.com/shanefagan/tagalong), which waits for CI,
+checks every file in the draft against that record and the tag, puts a
+signature next to each (`.sig`, and `SHA256SUMS.asc`), and publishes the
+release after asking. It needs [gh](https://cli.github.com), signed in once
+with `gh auth login`. The key never goes into a workflow: whoever got into
+the GitHub account could use it there.
+
+Nothing in a published release can be changed any more. A draft can still be
+deleted (`gh release delete v0.2.0`), since nobody has seen it.
 
 To redo a tag, write the notes to a file and `git tag -s -f -F notes.md
 v0.2.0`. Copying them out of the old tag with `--format='%(contents)'`
