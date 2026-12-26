@@ -519,6 +519,63 @@ impl<'a> Tuner<'a> {
         }
     }
 
+    /// A match's figures and its timeline's file, as it ends and before
+    /// [`Tuner::end_session`] clears what they come from. `event` is the
+    /// timeline's last.
+    fn close_match(
+        &mut self,
+        session: &SessionInfo,
+        event: &str,
+    ) -> (Option<health::Health>, Option<PathBuf>) {
+        let ports = maps::read_port_rx(&self.skel);
+        let reading = maps::next_reading(&mut self.skel);
+        self.health.update(&ports, reading, Default::default());
+        // The arm as the log and the timeline give it: with a note
+        // when the setting had nothing to do in this match.
+        let no_effect = self.arm.as_ref().and_then(|a| {
+            a.no_effect(
+                self.arm_in_place,
+                !self.bulk.moved().is_empty(),
+                session.transport == Transport::Tcp,
+            )
+        });
+        let arm_noted = self.arm.as_ref().map(|a| a.label_with(no_effect));
+        if let (Some(why), Some(t)) = (no_effect, self.timeline.as_mut()) {
+            t.event(format!("experiment had no effect ({why})"));
+        }
+        let timeline = self.finish_timeline(event, Some((ports, reading)));
+        let mut health = self.health.finish();
+        // A TCP game's line also has the TCP observer's summary of
+        // its session, and its retransmissions.
+        let tcp = (session.transport == Transport::Tcp).then(|| {
+            let summary = self.tcp_ending.take().or_else(|| {
+                self.tcp_games
+                    .as_ref()
+                    .and_then(|o| o.current(session.tgid))
+            });
+            let retrans = self.tcp_retransmits().saturating_sub(self.tcp_retrans_base);
+            (summary, retrans)
+        });
+        if let (Some((summary, retrans)), Some(h)) = (&tcp, health.as_mut()) {
+            h.tcp = Some(
+                summary
+                    .as_ref()
+                    .map_or_else(|| "session, no figures".into(), Summary::details),
+            );
+            h.tcp_retransmits = self.tcp_retrans_counted.then_some(*retrans);
+        }
+        if let Some(h) = health.as_mut() {
+            h.bulk = self.bulk.moved();
+            h.bulk_class = self.bulk_marks().then(|| self.cfg.bulk.class.clone());
+            h.experiment = arm_noted.clone();
+            h.game_tcp_bytes = self
+                .game_tcp
+                .1
+                .saturating_sub(self.game_tcp.0.unwrap_or(self.game_tcp.1));
+        }
+        (health, timeline)
+    }
+
     /// Stop marking, measuring and watching the game, and put every
     /// setting back.
     fn end_session(&mut self, tgid: Option<u32>) {
@@ -670,53 +727,8 @@ impl<'a> Tuner<'a> {
             }
             Action::End { session, reason } => {
                 let secs = self.session_start.map_or(0, |t| t.elapsed().as_secs());
-                let ports = maps::read_port_rx(&self.skel);
-                let reading = maps::next_reading(&mut self.skel);
-                self.health.update(&ports, reading, Default::default());
-                // The arm as the log and the timeline give it: with a note
-                // when the setting had nothing to do in this match.
-                let no_effect = self.arm.as_ref().and_then(|a| {
-                    a.no_effect(
-                        self.arm_in_place,
-                        !self.bulk.moved().is_empty(),
-                        session.transport == Transport::Tcp,
-                    )
-                });
-                let arm_noted = self.arm.as_ref().map(|a| a.label_with(no_effect));
-                if let (Some(why), Some(t)) = (no_effect, self.timeline.as_mut()) {
-                    t.event(format!("experiment had no effect ({why})"));
-                }
-                let timeline = self
-                    .finish_timeline(&format!("match ended ({reason})"), Some((ports, reading)));
-                let mut health = self.health.finish();
-                // A TCP game's line also has the TCP observer's summary of
-                // its session, and its retransmissions.
-                let tcp = (session.transport == Transport::Tcp).then(|| {
-                    let summary = self.tcp_ending.take().or_else(|| {
-                        self.tcp_games
-                            .as_ref()
-                            .and_then(|o| o.current(session.tgid))
-                    });
-                    let retrans = self.tcp_retransmits().saturating_sub(self.tcp_retrans_base);
-                    (summary, retrans)
-                });
-                if let (Some((summary, retrans)), Some(h)) = (&tcp, health.as_mut()) {
-                    h.tcp = Some(
-                        summary
-                            .as_ref()
-                            .map_or_else(|| "session, no figures".into(), Summary::details),
-                    );
-                    h.tcp_retransmits = self.tcp_retrans_counted.then_some(*retrans);
-                }
-                if let Some(h) = health.as_mut() {
-                    h.bulk = self.bulk.moved();
-                    h.bulk_class = self.bulk_marks().then(|| self.cfg.bulk.class.clone());
-                    h.experiment = arm_noted.clone();
-                    h.game_tcp_bytes = self
-                        .game_tcp
-                        .1
-                        .saturating_sub(self.game_tcp.0.unwrap_or(self.game_tcp.1));
-                }
+                let (health, timeline) =
+                    self.close_match(&session, &format!("match ended ({reason})"));
                 self.recent.push_front(RecentMatch {
                     name: session.name.clone(),
                     peak_tier: session.peak_tier.to_string(),
@@ -1814,12 +1826,22 @@ impl Drop for Tuner<'_> {
         let started_at_ms = self.started_at_ms;
         let secs = self.session_start.map_or(0, |t| t.elapsed().as_secs());
         let session = self.detector.take_session();
+        let (health, timeline) = session
+            .as_ref()
+            .map_or((None, None), |s| self.close_match(s, "bpfrag stopped"));
+        self.end_session(session.as_ref().map(|s| s.tgid));
         if let Some(s) = &session {
-            if let Some(p) = self.finish_timeline("bpfrag stopped", None) {
+            info!(
+                "Match ended after {} (bpfrag stopped); settings restored",
+                stats::fmt_dur(secs)
+            );
+            if let Some(h) = &health {
+                info!("{}: {}", s.name, h.summary());
+            }
+            if let Some(p) = timeline {
                 info!("{}: timeline written to {}", s.name, p.display());
             }
         }
-        self.end_session(session.as_ref().map(|s| s.tgid));
         stats::remove(&self.run_dir);
         if let Some(obs) = self.tcp_games.as_mut() {
             let events: Vec<ObsEvent> = obs
@@ -1852,7 +1874,15 @@ impl Drop for Tuner<'_> {
             }
             if let Some(s) = &session {
                 let peak = tier_name(s.peak_tier);
-                b.match_ended(s.tgid, &s.name, "bpfrag stopped", secs, &peak, &arm, None);
+                b.match_ended(
+                    s.tgid,
+                    &s.name,
+                    "bpfrag stopped",
+                    secs,
+                    &peak,
+                    &arm,
+                    health.as_ref(),
+                );
             }
             b.flush();
         }

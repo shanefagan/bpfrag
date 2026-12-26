@@ -204,9 +204,13 @@ def test_stopping_bpfrag_mid_match_ends_it_for_listeners(rig, bus, on_bus):
     rig.game(64)
     on_bus.wait_for_match()
     bus.wait_for_signal("MatchStarted")
+    time.sleep(5)  # some play, for the match to have figures
     on_bus.stop()
 
-    bus.wait_for_signal("MatchEnded", 'string "bpfrag stopped"')
+    ended = bus.wait_for_signal("MatchEnded", 'string "bpfrag stopped"')
+    assert 'string "gap_p50_ms"' in ended, "with the match's health, as any other end"
+    assert on_bus.logged(r"Match ended after .* \(bpfrag stopped\); settings restored")
+    assert on_bus.health()["p50_ms"] in range(10, 25), on_bus.log()
     idle = bus.wait_for_signal("StateChanged", 'string "end_reason"')
     assert "bpfrag stopped" in idle
 
