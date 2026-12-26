@@ -10,7 +10,7 @@
 %global _lto_cflags %{nil}
 
 Name:           bpfrag
-Version:        0.19.5
+Version:        0.20.0
 Release:        1%{?dist}
 Summary:        eBPF network tuning for competitive gaming that undoes itself
 
@@ -117,6 +117,9 @@ fi
 %config(noreplace) %{_sysconfdir}/default/bpfrag
 
 %changelog
+* Sat Dec 26 2026 Shane Fagan <shane@performativenonsense.com> - 0.20.0-1
+- A match's health is reported when bpfrag stops mid-match; the service runs under a much tighter sandbox, and the end-to-end tests run it that way; reads of a process's arguments and environment are capped at 1 MiB; a timeline's send columns are blank when no sends were timed; CI's Rust, actions and tools are pinned.
+
 * Fri Dec 25 2026 Shane Fagan <shane@performativenonsense.com> - 0.19.5-1
 - An Arch package on every release.
 
