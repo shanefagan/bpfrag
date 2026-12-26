@@ -2194,6 +2194,33 @@ mod tests {
     }
 
     #[test]
+    fn a_zone_is_still_loading_for_three_seconds_after_its_connection_opens() {
+        // Path of Exile 2, 28 sessions and 269 new connections (2026-12-13
+        // to 23): a gap of 100 ms or more in 89% of the seconds one opened,
+        // 37% of the next, 5% of the one after and 2% of the third, against
+        // 1 second in 243 in the rest of play.
+        let mut port = Port::new();
+        let mut p = in_a_zone(&mut port);
+        // 2026-12-23 23:59, 263 s in: 490 ms, then 348 ms
+        next_zone(&mut port, &mut p, 40_002);
+        port.after_quiet(&mut p, 348, 18, 33, 1);
+        for _ in 0..60 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        // at its usual rate straight away, then a gap in the third second
+        next_zone(&mut port, &mut p, 40_003);
+        port.second(&mut p, 30, 33, 1);
+        port.second(&mut p, 30, 33, 1);
+        port.after_quiet(&mut p, 150, 29, 33, 1);
+        for _ in 0..60 {
+            port.second(&mut p, 30, 33, 1);
+        }
+        let g = port.silent(&mut p).unwrap();
+        assert_eq!(g.stalls, 0, "{g:?}");
+        assert!(g.max_gap_ns < 100_000_000, "{g:?}");
+    }
+
+    #[test]
     fn a_tcp_game_back_on_a_connection_it_used_isnt_loading() {
         // only a connection new to the match is a zone
         let mut port = Port::new();

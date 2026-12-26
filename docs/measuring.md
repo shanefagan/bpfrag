@@ -70,9 +70,8 @@ Limits to keep in mind:
   traffic comes back (ten seconds from 0.18.5; three from 0.12.6). From
   0.19.2, for a game over TCP, so is a zone change: a second in which the
   connection carrying most of its messages is one it hasn't used before,
-  with the second before it. Don't
-  compare gap figures
-  across 0.10.0, 0.11.0 or 0.12.0.
+  with the second before it and at least the three after it. Don't compare
+  gap figures across 0.10.0, 0.11.0 or 0.12.0.
 - **Pauses count as play.** A paused Deadlock match keeps its full 64
   updates a second, each one tiny, so it's indistinguishable from play
   by timing, and its gaps are as real as any. Pauses don't make a match
