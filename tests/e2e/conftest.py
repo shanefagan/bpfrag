@@ -14,7 +14,12 @@ def pytest_addoption(parser):
     parser.addoption(
         "--bpfrag",
         default=os.environ.get("BPFRAG_BIN", str(REPO / "target/release/bpfrag")),
-        help="the bpfrag binary to test, or a wrapper such as tests/e2e/unit-caps.sh",
+        help="the bpfrag binary to test",
+    )
+    parser.addoption(
+        "--unit",
+        action="store_true",
+        help="have systemd run it under all of dist/bpfrag.service's restrictions",
     )
 
 
@@ -39,7 +44,7 @@ def rig(request):
             "Stop it first (sudo systemctl stop bpfrag), and start it again after.",
             returncode=2,
         )
-    r = Rig(request.config.getoption("--bpfrag"))
+    r = Rig(request.config.getoption("--bpfrag"), as_unit=request.config.getoption("--unit"))
     try:
         r.up()
         yield r

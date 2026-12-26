@@ -217,6 +217,46 @@ class Health(dict):
                 self[key] = 0 if m.group(1) == "none" else int(m.group(1))
 
 
+class Unit:
+    """bpfrag run by systemd under everything dist/bpfrag.service holds it
+    to: capabilities, system calls, address families, what it can see and
+    write. Only what starts and stops the service, and the directories
+    systemd would make for it, are left out."""
+
+    LEFT_OUT = (
+        "Type", "EnvironmentFile", "ExecStart", "ExecStopPost", "Restart", "RestartSec",
+        "RuntimeDirectory", "RuntimeDirectoryPreserve", "StateDirectory",
+    )  # fmt: skip
+
+    def __init__(self, rig):
+        self.name = f"bpfrag-e2e-{os.getpid()}-{time.monotonic_ns()}.service"
+        self.work = rig.work
+
+    @classmethod
+    def sandbox(cls):
+        """The [Service] lines that restrict it."""
+        text = (REPO / "dist/bpfrag.service").read_text()
+        service = text.split("[Service]")[1].split("\n[")[0]
+        lines = [line for line in service.splitlines() if re.match(r"\w+=", line)]
+        return [line for line in lines if line.split("=")[0] not in cls.LEFT_OUT]
+
+    def command(self, argv, env=None):
+        """`argv` run as the unit. systemd-run passes on its output, waits
+        for it and exits as it did."""
+        # /tmp is private to the unit, and the config and run directory
+        # are in there
+        props = [*self.sandbox(), f"BindPaths={self.work}"]
+        return [
+            "systemd-run", "--quiet", "--collect", "--wait", "--pipe", f"--unit={self.name}",
+            *(f"--property={p}" for p in props),
+            *(f"--setenv={k}={v}" for k, v in (env or {}).items()),
+            "--", *argv,
+        ]  # fmt: skip
+
+    def signal(self, sig):
+        run("systemctl", "kill", f"--signal={sig.name}", self.name, check=False)
+
+
 class Daemon:
     """One run of bpfrag, logging to a file the test can wait on."""
 
@@ -225,8 +265,13 @@ class Daemon:
         self.config = config
         self.log_path = rig.work / f"daemon-{time.monotonic_ns()}.log"
         self._out = open(self.log_path, "wb")
+        argv = [rig.bpfrag, "-c", str(config), *args]
+        self.unit = Unit(rig) if rig.as_unit else None
+        if self.unit:
+            # for bpfrag, not systemd-run, which has to find the real bus
+            argv, env = self.unit.command(argv, env), None
         self.proc = subprocess.Popen(
-            [*rig.bpfrag, "-c", str(config), *args],
+            argv,
             stdout=self._out,
             stderr=subprocess.STDOUT,
             env={**os.environ, **(env or {})},
@@ -282,7 +327,7 @@ class Daemon:
     def ask(self, *args):
         """Run the CLI against this daemon's config (--monitor 0, --waybar)."""
         r = subprocess.run(
-            [*self.rig.bpfrag, "-c", str(self.config), *args],
+            [self.rig.bpfrag, "-c", str(self.config), *args],
             capture_output=True,
             text=True,
             check=False,
@@ -307,21 +352,27 @@ class Daemon:
 
     def _end(self, sig):
         if self.running():
-            self.proc.send_signal(sig)
+            self.signal(sig)
             try:
                 self.proc.wait(timeout=15)
             except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait()
+                self.signal(signal.SIGKILL)
+                self.proc.wait(timeout=15)
         self._out.close()
+
+    def signal(self, sig):
+        if self.unit:
+            self.unit.signal(sig)
+        else:
+            self.proc.send_signal(sig)
 
 
 class Rig:
     """The network and files every test shares. Built once per session."""
 
-    def __init__(self, bpfrag):
-        # the binary, or a wrapper that runs it (tests/e2e/unit-caps.sh)
-        self.bpfrag = [str(Path(bpfrag).resolve())]
+    def __init__(self, bpfrag, as_unit=False):
+        self.bpfrag = str(Path(bpfrag).resolve())
+        self.as_unit = as_unit  # run it as dist/bpfrag.service would be
         self.work = Path(tempfile.mkdtemp(prefix="bpfrag-e2e."))
         self.have_v6 = Path("/proc/net/if_inet6").exists()
         self._started = []
@@ -518,7 +569,8 @@ class Rig:
 
     def restore(self):
         """`bpfrag --restore`: what a user runs after a crash."""
-        run(*self.bpfrag, "-c", self.config_path, "--restore", check=False)
+        argv = [self.bpfrag, "-c", self.config_path, "--restore"]
+        run(*(Unit(self).command(argv) if self.as_unit else argv), check=False)
 
     # -- the system's settings ------------------------------------------
 

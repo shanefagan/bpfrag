@@ -53,9 +53,9 @@ deny:
     cargo deny --locked check
 
 # The unit's sandboxing must not get weaker: systemd's exposure score, 0 to 10,
-# may not rise above 5.1 (needs systemd-analyze 250+)
+# may not rise above 3.1 (needs systemd-analyze 250+)
 unit-security:
-    systemd-analyze security --offline=yes --threshold=51 dist/bpfrag.service
+    systemd-analyze security --offline=yes --threshold=31 dist/bpfrag.service
 
 # What this machine and kernel support; informational, never fails (root)
 check-system: build
@@ -74,9 +74,9 @@ fuzz packets="200000" seed="": build
 e2e *args: build
     {{ sudo }} env PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/e2e --bpfrag={{ bin }} {{ args }}
 
-# The same with only the systemd unit's capabilities (root)
+# The same, run by systemd under all of the unit's restrictions (root)
 e2e-unit *args: build
-    {{ sudo }} env PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/e2e --bpfrag=tests/e2e/unit-caps.sh {{ args }}
+    {{ sudo }} env PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/e2e --bpfrag={{ bin }} --unit {{ args }}
 
 # Everything CI's test job runs
 ci: fmt-check lint test build check-system selftest e2e e2e-unit

@@ -43,7 +43,7 @@ the same recipes; don't add a command to CI that isn't one.
 just pre-commit   # fmt --check, clippy and docs -D warnings, unit tests: no root
 just selftest     # BPF on this kernel, changes nothing (sudo)
 just e2e          # real kernel, netns, fake game: pytest in tests/e2e (sudo)
-just e2e-unit     # same, with only the unit's capabilities (sudo)
+just e2e-unit     # same, run by systemd under the unit's restrictions (sudo)
 just ci           # all of the above, in CI's order
 ```
 

@@ -107,10 +107,10 @@ just ci            # all of the below, as CI runs it
 | `just check-system` | `bpfrag --check`: what this machine and kernel support (never fails) | yes |
 | `just selftest` | `bpfrag --selftest`: BPF_PROG_TEST_RUN vectors through both tc programs, then 2,000 random and damaged packets each way (32 checks) | yes |
 | `just deny` | `cargo deny check` against `deny.toml`: RustSec advisories, permissive licences only, crates.io only (needs cargo-deny) | no |
-| `just unit-security` | `systemd-analyze security` on `dist/bpfrag.service`: fails if its exposure rises above 5.1 | no |
+| `just unit-security` | `systemd-analyze security` on `dist/bpfrag.service`: fails if its exposure rises above 3.1 | no |
 | `just fuzz [packets] [seed]` | the selftest with 200,000 random packets; a failure prints the seed that repeats it | yes |
 | `just e2e` | real kernel: netns, fake Steam game, noise, crash recovery, D-Bus (39 tests; needs `python3-pytest`) | yes |
-| `just e2e-unit` | the same, with only the systemd unit's capabilities | yes |
+| `just e2e-unit` | the same, run by systemd under all of `dist/bpfrag.service`'s restrictions | yes |
 | `just msrv` | `cargo +1.85 check` (the `rust-version` in Cargo.toml) | |
 
 Recipes that need root use `sudo` unless they already run as root (a
@@ -167,6 +167,14 @@ daemon-shaped noise, and checks:
 In every case where bpfrag owns the change, the system ends byte-identical to
 baseline.
 
+
+### The service's sandbox
+
+`dist/bpfrag.service` leaves bpfrag what it uses and nothing else. When a
+change needs more (a new system call group, a socket family, a path to
+write), `just e2e-unit` fails with the error bpfrag logged, as systemd runs
+it there under the same restrictions. Add the one thing that's missing,
+with a comment saying what for.
 
 ## Overhead
 

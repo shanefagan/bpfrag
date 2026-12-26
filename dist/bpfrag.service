@@ -32,6 +32,16 @@ RestrictNamespaces=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
+# Nor open devices, map memory that's both writable and executable, or talk
+# to anything but D-Bus (unix), the kernel (netlink) and the network card's
+# settings (an ioctl on an inet socket).
+PrivateDevices=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET
+# The usual calls of a system service, and bpf(). Anything else fails with
+# an error bpfrag reports, rather than killing it mid-match.
+SystemCallFilter=@system-service bpf
+SystemCallErrorNumber=EPERM
 ProtectSystem=full
 ProtectHome=read-only
 PrivateTmp=yes

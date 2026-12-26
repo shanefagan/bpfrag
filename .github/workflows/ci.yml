@@ -77,7 +77,7 @@ jobs:
       - name: End-to-end (netns, fake game, noise, crash recovery)
         run: just e2e
 
-      - name: End-to-end with only the systemd unit's capabilities
+      - name: End-to-end under the systemd unit's restrictions
         run: just e2e-unit
 
   msrv:

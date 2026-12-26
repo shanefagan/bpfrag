@@ -13,7 +13,7 @@ def test_bpf_selftest_passes(rig):
     out = rig.work / "selftest.log"
     with open(out, "w") as f:
         code = subprocess.run(
-            [*rig.bpfrag, "-c", str(rig.config_path), "--selftest"],
+            [rig.bpfrag, "-c", str(rig.config_path), "--selftest"],
             stdout=f,
             stderr=subprocess.STDOUT,
             check=False,

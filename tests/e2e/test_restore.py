@@ -61,11 +61,16 @@ def test_nothing_is_changed_if_the_journal_cant_be_written(rig):
         edit=lambda t: t.replace(f'run_dir = "{rig.work}/run"', f'run_dir = "{run_dir}"'),
     )
     daemon = rig.daemon(config)
+    # Made read-only elsewhere first: a mount reaches bpfrag when it has its
+    # own view of the file system (as a unit), a remount doesn't.
+    readonly = rig.work / "readonly"
+    readonly.mkdir(exist_ok=True)
     try:
-        run("mount", "--bind", run_dir, run_dir)
-        run("mount", "-o", "remount,ro,bind", run_dir)
+        run("mount", "--bind", run_dir, readonly)
+        run("mount", "-o", "remount,ro,bind", readonly)
+        run("mount", "--bind", readonly, run_dir)
     except RuntimeError as e:
-        run("umount", run_dir, check=False)
+        run("umount", readonly, check=False)
         pytest.skip(f"cannot make a read-only bind mount here: {e}")
     try:
         rig.game(64)
@@ -74,3 +79,4 @@ def test_nothing_is_changed_if_the_journal_cant_be_written(rig):
         assert not rig.changed()
     finally:
         run("umount", run_dir, check=False)
+        run("umount", readonly, check=False)
