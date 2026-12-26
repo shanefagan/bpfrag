@@ -256,7 +256,7 @@ static __always_inline void learn_bulk_flow(struct sock *sk, unsigned short fami
 static __always_inline void count_send_gap(struct port_tx *pt, __u64 gap)
 {
 	if (gap >= (__u64)GAP_STALL_MS * 1000000)
-		pt->stalls++;
+		__sync_fetch_and_add(&pt->stalls, 1);
 	if (gap > pt->max_gap_ns)
 		pt->max_gap_ns = gap;
 	if (pt->reading != rx_reading) {
@@ -284,11 +284,12 @@ static __always_inline void record_departure(__u32 port)
 		if (!pt)
 			return;
 	}
-	pt->pkts++;
+	/* A game can send on one socket from several threads at once. */
+	__sync_fetch_and_add(&pt->pkts, 1);
 	last = pt->last_ns;
 	if (last && now >= last && now - last < (__u64)GAP_BURST_US * 1000)
 		return;
-	pt->updates++;
+	__sync_fetch_and_add(&pt->updates, 1);
 	pt->last_ns = now;
 	if (!last || now <= last)
 		return;
