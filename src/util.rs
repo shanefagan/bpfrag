@@ -2,7 +2,7 @@
 // Copyright (C) 2025-2026 Shane Fagan
 
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 /// ASCII case-insensitive glob with `*` (any run) and `?` (any byte).
@@ -63,6 +63,27 @@ pub fn local_stamp(unix: i64) -> String {
     )
 }
 
+/// The most of a process's command line or environment that's read. A
+/// normal one is a few KiB; the kernel allows megabytes, and any program
+/// can ask for them.
+pub const PROC_MAX: usize = 1024 * 1024;
+
+/// A `/proc/<pid>` file of NUL-ended strings (cmdline, environ), up to
+/// `max` bytes: a longer one ends after its last whole string, so half a
+/// Steam app id is never taken for one.
+pub fn read_strings(path: impl AsRef<Path>, max: usize) -> io::Result<Vec<u8>> {
+    let mut b = Vec::new();
+    fs::File::open(path)?
+        .take(max as u64 + 1)
+        .read_to_end(&mut b)?;
+    if b.len() > max {
+        b.truncate(max);
+        let whole = b.iter().rposition(|c| *c == 0).map_or(0, |i| i + 1);
+        b.truncate(whole);
+    }
+    Ok(b)
+}
+
 pub fn read_trim(path: impl AsRef<Path>) -> io::Result<String> {
     Ok(fs::read_to_string(path)?.trim().to_string())
 }
@@ -92,6 +113,19 @@ pub fn is_root() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strings_are_read_whole_or_not_at_all() {
+        let p = std::env::temp_dir().join(format!("bpfrag-strings-{}", std::process::id()));
+        fs::write(&p, b"ab\0cde\0fgh\0").unwrap();
+        let read = |max| String::from_utf8(read_strings(&p, max).unwrap()).unwrap();
+        assert_eq!(read(11), "ab\0cde\0fgh\0", "all of it fits");
+        assert_eq!(read(10), "ab\0cde\0");
+        assert_eq!(read(7), "ab\0cde\0");
+        assert_eq!(read(2), "");
+        fs::remove_file(&p).unwrap();
+        assert!(read_strings(&p, 10).is_err());
+    }
 
     #[test]
     fn globbing() {

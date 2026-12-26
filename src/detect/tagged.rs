@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 
 use super::classify::truthy;
 
+use crate::util::{PROC_MAX, read_strings};
+
 /// The environment variable.
 pub const VAR: &str = "BPFRAG_OBSERVE";
 
@@ -67,7 +69,8 @@ impl Tagged {
             if self.known.contains_key(&pid) {
                 continue;
             }
-            let tagged = fs::read(e.path().join("environ")).is_ok_and(|env| has_tag(&env));
+            let tagged =
+                read_strings(e.path().join("environ"), PROC_MAX).is_ok_and(|env| has_tag(&env));
             if tagged {
                 ch.added.push(pid);
             }

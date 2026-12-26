@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use super::ProcessLookup;
 use crate::config::Classify;
-use crate::util::first_match;
+use crate::util::{PROC_MAX, first_match, read_strings};
 
 /// Which end of a game stream a process is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,7 +315,7 @@ pub fn read_proc(root: &Path, pid: u32) -> Option<ProcInfo> {
     info.cwd = fs::read_link(dir.join("cwd"))
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
-    info.args = fs::read(dir.join("cmdline"))
+    info.args = read_strings(dir.join("cmdline"), PROC_MAX)
         .map(|b| {
             String::from_utf8_lossy(&b)
                 .split('\0')
@@ -325,7 +325,7 @@ pub fn read_proc(root: &Path, pid: u32) -> Option<ProcInfo> {
         })
         .unwrap_or_default();
     info.cmdline = info.args.join(" ");
-    info.environ = fs::read(dir.join("environ"))
+    info.environ = read_strings(dir.join("environ"), PROC_MAX)
         .map(|b| {
             b.split(|c| *c == 0)
                 .filter_map(|kv| {
@@ -717,6 +717,20 @@ mod tests {
             let _ = start_time(&fp.dir, pid);
             let _ = process_age(&fp.dir, pid);
         }
+    }
+
+    #[test]
+    fn an_endless_environment_is_cut_at_a_whole_string() {
+        let fp = FakeProc::new("endless");
+        let junk = format!("JUNK={}", "x".repeat(PROC_MAX - 30));
+        // SteamAppId straddles the cut: half of it would be another game's
+        let env = ["FIRST=1", junk.as_str(), "SteamAppId=2694490", "LAST=1"];
+        let long = "a".repeat(2 * PROC_MAX);
+        fp.add(100, 1, "x", "/usr/bin/x", &["x", &long], &env);
+        let info = classifier(&fp).read(100).unwrap();
+        assert_eq!(info.args, ["x"], "the endless argument is left out");
+        let names: Vec<&str> = info.environ.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(names, ["FIRST", "JUNK"], "half a SteamAppId was read");
     }
 
     #[test]
