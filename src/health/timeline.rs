@@ -23,7 +23,7 @@
 //! | `port` | the game's local port that received the most this second |
 //! | `gaps`, `gap_p50_ms`, `gap_p99_ms`, `gap_max_ms` | arrival gaps this second on the ports carrying the match (1 ms buckets; a longest gap over 63 ms is its exact length, or 64 if the meter didn't time it) |
 //! | `stalls` | stalls the meter finished counting this second |
-//! | `send_gap_max_ms`, `send_stalls` | the game's own sending, timed as it sends: its longest gap that second (ms) and stalls (100 ms to 2 s) ended in it; a stall in `stalls` with none here is the network or the server |
+//! | `send_gap_max_ms`, `send_stalls` | the game's own sending, timed as it sends: its longest gap that second (ms) and stalls (100 ms to 2 s) ended in it, blank in a second with none timed (0.20.0); a stall in `stalls` with none here is the network or the server |
 //! | `jitter_us` | how much each gap at game rate differed from the one before, on average, to the microsecond |
 //! | `tcp_tx_msgs_s`, `tcp_rx_msgs_s` | the game's TCP send and receive calls this second |
 //! | `tcp_retransmits` | segments its TCP connections sent again this second (a game that talks TCP; empty otherwise) |
@@ -219,12 +219,16 @@ impl Timeline {
             Some((stalls, max_ns)) => {
                 let d = stalls.saturating_sub(self.prev_send_stalls.unwrap_or(stalls));
                 self.prev_send_stalls = Some(stalls);
-                let max = if max_ns > 0 {
-                    format!("{:.0}", max_ns as f64 / 1e6)
+                if max_ns > 0 {
+                    format!("{:.0},{d}", max_ns as f64 / 1e6)
+                } else if d > 0 {
+                    format!(",{d}")
                 } else {
-                    String::new()
-                };
-                format!("{max},{d}")
+                    // nothing was timed: the game sends nothing to the
+                    // server (it's back in its menu), which "0 stalls"
+                    // would call smooth
+                    ",".into()
+                }
             }
             None => ",".into(),
         };
@@ -436,6 +440,39 @@ fn csv_field(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sending_that_wasnt_timed_is_blank() {
+        // Deadlock's last seconds: play, a stall, then its menu, where the
+        // meter has nothing of the match's to time
+        let dir = std::env::temp_dir().join(format!("bpfrag-send-{}", std::process::id()));
+        let mut t = Timeline::create(&dir, 5, 1_762_632_000, "Send", "bpfrag test").unwrap();
+        for send in [
+            Some((3, 19_000_000)),
+            Some((4, 250_000_000)),
+            Some((4, 0)),
+            None,
+        ] {
+            let row = Row {
+                send,
+                ..Default::default()
+            };
+            t.row(&row).unwrap();
+        }
+        let path = t.finish().unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let at = HEADER
+            .split(',')
+            .position(|h| h == "send_gap_max_ms")
+            .unwrap();
+        let got: Vec<String> = text
+            .lines()
+            .skip(2)
+            .map(|l| l.split(',').skip(at).take(2).collect::<Vec<_>>().join(","))
+            .collect();
+        assert_eq!(got, ["19,0", "250,1", ",", ","]);
+    }
 
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bpfrag-timeline-{tag}-{}", std::process::id()));

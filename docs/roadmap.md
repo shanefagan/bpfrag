@@ -21,9 +21,6 @@ would show it. A new measurement needs a question it answers.
   names, timeline columns and journal fields won't change without a major
   version, and which are free to (log wording, the health line's text).
 - **A changelog** from 0.1, and a last pass over the README.
-- **Small fixes from the November review:** the health line when the
-  daemon stops mid-match, a cap on `/proc` reads, atomic send counters,
-  blank send columns once the game has no server.
 
 ## Next: measurements
 
