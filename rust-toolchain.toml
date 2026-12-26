@@ -1,0 +1,9 @@
+# The Rust that rustup builds and lints bpfrag with, here and in CI, so a new
+# release's lints arrive in a pull request (Dependabot's) rather than as a
+# failed build. bpfrag still builds with rust-version in Cargo.toml (`just
+# msrv`), and a distribution's own cargo ignores this file. To use another:
+# RUSTUP_TOOLCHAIN=stable just test
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

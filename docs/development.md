@@ -168,6 +168,22 @@ In every case where bpfrag owns the change, the system ends byte-identical to
 baseline.
 
 
+### Pinned versions
+
+What CI runs doesn't change by itself, so a build that passed yesterday
+passes today:
+
+- **Rust**, for building, clippy and rustfmt, in `rust-toolchain.toml`.
+  rustup uses it in a checkout too, so `just pre-commit` runs the lints CI
+  does. Dependabot opens a pull request for each new release.
+- **GitHub's actions**, by commit, with the version in a comment.
+  Dependabot raises both.
+- **cargo-deny, cargo-deb and just**, at the top of `ci.yml`. Nothing
+  watches these: raise them with the dependencies.
+
+The package jobs' containers aren't pinned: they're there to show that the
+packages build and install on Fedora and Arch as they are today.
+
 ### The service's sandbox
 
 `dist/bpfrag.service` leaves bpfrag what it uses and nothing else. When a

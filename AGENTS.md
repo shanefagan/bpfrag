@@ -32,7 +32,9 @@ level mirrors the sched_ext Rust schedulers (`main.rs`, `bpf_skel.rs`,
 
 ## Build and test
 
-Needs Rust 1.85+, clang, libclang, libelf, libdbus, zlib. The BPF object
+Needs Rust 1.85+, clang, libclang, libelf, libdbus, zlib. With rustup,
+`rust-toolchain.toml` picks the Rust that CI lints with; where that can't be
+downloaded, put `RUSTUP_TOOLCHAIN=stable` in front. The BPF object
 is built by `build.rs` (libbpf-cargo); `src/bpf/intf.h` is bindgen'd into
 `bpf_intf.rs`.
 

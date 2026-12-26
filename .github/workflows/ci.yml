@@ -8,6 +8,11 @@
 # Every build and test step is a recipe in the justfile, so CI runs what a
 # developer runs (`just ci` is the test job). Steps here only install
 # tools.
+#
+# What it runs is pinned: actions by commit, Rust in rust-toolchain.toml
+# (Dependabot raises both), cargo tools below (raised by hand). The package
+# jobs' containers aren't, on purpose: they check the packages against the
+# distributions as they are now.
 name: CI
 
 on:
@@ -17,19 +22,25 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_DENY: 0.22.3
+  CARGO_DEB: 3.8.0
+  JUST: 1.60.0
+
 jobs:
   supply-chain:
     # Known vulnerabilities, licences and sources of every dependency, and
     # the systemd unit's sandboxing.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install cargo-deny and just
         run: |
           sudo apt-get update
           sudo apt-get install -y just
-          cargo install --locked cargo-deny
+          rustup toolchain install
+          cargo install --locked "cargo-deny@$CARGO_DENY"
 
       - name: Dependencies
         run: just deny
@@ -43,7 +54,7 @@ jobs:
     # real here, not just compiles.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install build and test dependencies
         run: |
@@ -51,9 +62,8 @@ jobs:
           sudo apt-get install -y clang libclang-dev libelf-dev libdbus-1-dev zlib1g-dev pkg-config tcpdump iproute2 python3-pytest just
 
       - name: Rust toolchain
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup default stable
+        # the one in rust-toolchain.toml
+        run: rustup toolchain install
 
       # The same steps as `just ci`, one at a time so each shows up on its own.
       - name: Format
@@ -84,7 +94,7 @@ jobs:
     # rust-version in Cargo.toml: 1.85, Debian 13's rustc.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -105,13 +115,14 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git build-essential \
             clang libclang-dev libelf-dev libdbus-1-dev zlib1g-dev pkg-config dpkg-dev lintian
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust toolchain, cargo-deb and just
         # Ubuntu 22.04 has no just package.
         run: |
-          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/cargo" install cargo-deb just --locked
+          "$HOME/.cargo/bin/rustup" toolchain install
+          "$HOME/.cargo/bin/cargo" install --locked "cargo-deb@$CARGO_DEB" "just@$JUST"
       - name: Build .deb
         run: just deb
       - name: Lint
@@ -120,7 +131,7 @@ jobs:
         run: just tarball
       - name: Install, run the installed binary, remove, purge
         run: just deb-smoke
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bpfrag-deb
           path: |
@@ -135,7 +146,7 @@ jobs:
     steps:
       - name: Install rpm tooling
         run: dnf -y install git rpm-build rpmlint just
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the spec's BuildRequires
         run: dnf -y builddep packaging/rpm/bpfrag.spec
       - name: Build .src.rpm and .rpm
@@ -146,7 +157,7 @@ jobs:
         run: just rpm-lint
       - name: Install, run the installed binary, remove
         run: just rpm-smoke
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bpfrag-rpm
           path: |
@@ -164,7 +175,7 @@ jobs:
         # One full upgrade: Arch doesn't support installing on top of an
         # older system.
         run: pacman -Syu --noconfirm --needed git just namcap rust clang dbus libelf zlib
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: A user to build as
         # makepkg refuses to run as root
         run: |
@@ -176,7 +187,7 @@ jobs:
         run: sudo -Hu builder just arch-lint
       - name: Install, run the installed binary, remove
         run: just arch-smoke
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bpfrag-arch
           path: target/arch/*.pkg.tar.zst
@@ -194,12 +205,12 @@ jobs:
       id-token: write # to sign the record of the build
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install just
         run: sudo apt-get update && sudo apt-get install -y just
       - name: Tag matches the version in Cargo.toml
         run: just check-tag "$GITHUB_REF_NAME"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
       - name: Collect the files
