@@ -52,6 +52,14 @@ build:
 deny:
     cargo deny --locked check
 
+# Write LICENSE-THIRD-PARTY, the licences of the crates in the binary: after one comes or goes (needs python3)
+third-party:
+    packaging/third-party.py
+
+# Fail if LICENSE-THIRD-PARTY isn't up to date
+third-party-check:
+    packaging/third-party.py --check
+
 # The unit's sandboxing must not get weaker: systemd's exposure score, 0 to 10,
 # may not rise above 3.1 (needs systemd-analyze 250+)
 unit-security:
@@ -156,7 +164,8 @@ tarball: build
     rm -rf "target/$d"
     mkdir -p "target/$d"
     cp {{ bin }} dist/bpfrag.service dist/bpfrag.8 dist/bpfrag.toml dist/bpfrag.default \
-        dist/com.performativenonsense.Bpfrag1.conf README.md LICENSE LICENSE-GPL-2.0 "target/$d/"
+        dist/com.performativenonsense.Bpfrag1.conf README.md LICENSE LICENSE-GPL-2.0 \
+        LICENSE-THIRD-PARTY "target/$d/"
     tar -C target -czf "target/$d.tar.gz" "$d"
     echo "target/$d.tar.gz"
 

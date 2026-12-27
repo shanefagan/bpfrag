@@ -45,6 +45,9 @@ jobs:
       - name: Dependencies
         run: just deny
 
+      - name: Their licences are in LICENSE-THIRD-PARTY
+        run: just third-party-check
+
       - name: Unit sandboxing
         run: just unit-security
 

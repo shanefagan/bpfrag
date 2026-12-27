@@ -461,3 +461,6 @@ object declares `"Dual MIT/GPL"` to the kernel. The kernel only lets
 programs with a GPL-compatible license use GPL-only helpers such as
 `bpf_probe_read_kernel()`, which CO-RE field reads rely on. You can still use
 those files under MIT. The GPL text is in `LICENSE-GPL-2.0`.
+
+The licences of the libraries in the binary, libbpf among them, are in
+`LICENSE-THIRD-PARTY`.

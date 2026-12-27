@@ -66,4 +66,5 @@ package() {
   install -Dm644 README.md "$pkgdir/usr/share/doc/$_pkgname/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 LICENSE-GPL-2.0 "$pkgdir/usr/share/licenses/$pkgname/LICENSE-GPL-2.0"
+  install -Dm644 LICENSE-THIRD-PARTY "$pkgdir/usr/share/licenses/$pkgname/LICENSE-THIRD-PARTY"
 }

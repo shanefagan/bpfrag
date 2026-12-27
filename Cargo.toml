@@ -63,6 +63,7 @@ assets = [
     ["dist/com.performativenonsense.Bpfrag1.conf", "usr/share/dbus-1/system.d/", "644"],
     ["README.md", "usr/share/doc/bpfrag/README.md", "644"],
     ["LICENSE-GPL-2.0", "usr/share/doc/bpfrag/LICENSE-GPL-2.0", "644"],
+    ["LICENSE-THIRD-PARTY", "usr/share/doc/bpfrag/LICENSE-THIRD-PARTY", "644"],
 ]
 conf-files = ["/etc/default/bpfrag", "/etc/bpfrag/bpfrag.toml"]
 # Enabled and started on first install; it does nothing until a match is

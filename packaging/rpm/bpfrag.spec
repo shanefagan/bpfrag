@@ -105,7 +105,7 @@ fi
 %systemd_postun_with_restart bpfrag.service
 
 %files
-%license LICENSE LICENSE-GPL-2.0
+%license LICENSE LICENSE-GPL-2.0 LICENSE-THIRD-PARTY
 %doc README.md
 %{_bindir}/bpfrag
 %{_unitdir}/bpfrag.service

@@ -107,6 +107,7 @@ just ci            # all of the below, as CI runs it
 | `just check-system` | `bpfrag --check`: what this machine and kernel support (never fails) | yes |
 | `just selftest` | `bpfrag --selftest`: BPF_PROG_TEST_RUN vectors through both tc programs, then 2,000 random and damaged packets each way (32 checks) | yes |
 | `just deny` | `cargo deny check` against `deny.toml`: RustSec advisories, permissive licences only, crates.io only (needs cargo-deny) | no |
+| `just third-party-check` | `LICENSE-THIRD-PARTY` has the licence of every crate in the binary; `just third-party` writes it (needs `python3`) | no |
 | `just unit-security` | `systemd-analyze security` on `dist/bpfrag.service`: fails if its exposure rises above 3.1 | no |
 | `just fuzz [packets] [seed]` | the selftest with 200,000 random packets; a failure prints the seed that repeats it | yes |
 | `just e2e` | real kernel: netns, fake Steam game, noise, crash recovery, D-Bus (39 tests; needs `python3-pytest`) | yes |

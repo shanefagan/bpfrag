@@ -50,7 +50,8 @@ just ci           # all of the above, in CI's order
 ```
 
 CI runs `just ci`'s steps, plus `just deny` (advisories, licences,
-sources), `just unit-security` (the unit's sandboxing may not weaken),
+sources), `just third-party-check` (`LICENSE-THIRD-PARTY` is complete),
+`just unit-security` (the unit's sandboxing may not weaken),
 `just msrv` (Rust 1.85), the .deb
 (`just deb`, Ubuntu 22.04 container) and the .rpm (`just rpm`, Fedora
 container). bpfrag itself must keep building with plain `cargo build
@@ -158,6 +159,10 @@ found them; a fixture checks.
 - `packaging/release-files.md` says what each release file is for, and
   CI appends it to every release's notes. A new or renamed release file
   goes there and in the README's Install section.
+- `LICENSE-THIRD-PARTY` has the licences of the crates in the binary, and
+  every package ships it. Run `just third-party` and commit it when CI says
+  it isn't up to date: a crate came, went or changed its licence. Plain
+  version updates don't change it.
 - makepkg rewrites `pkgver` in the PKGBUILD on every build; don't commit
   that change on its own.
 - A `bpfrag-git` package built on CachyOS carries its CPU-specific flags
