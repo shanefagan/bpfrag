@@ -272,9 +272,8 @@ Notes per distribution:
 ```sh
 just bump 0.2.0 "One line about what changed"
 git commit -am "Release 0.2.0"
-git tag -s v0.2.0            # the tag message becomes the release notes
-git push origin main v0.2.0
-just sign v0.2.0             # waits for CI, signs what it built, publishes it
+git push origin main
+just release v0.2.0          # asks for the release notes, then does the rest
 ```
 
 `just bump` runs `packaging/bump-version.sh`, which updates `Cargo.toml`,
@@ -288,14 +287,19 @@ Arch `.pkg.tar.zst`, the vendored-crates tarball the spec needs, the
 binary tarball and `SHA256SUMS`. For each of them GitHub keeps a signed
 record of the commit and workflow that built it.
 
-`just sign` does the rest, on the computer that has the signing key. It
-runs [tagalong](https://github.com/shanefagan/tagalong), which waits for CI,
-checks every file in the draft against that record and the tag, replaces
-`SHA256SUMS` with a signed one (`SHA256SUMS.asc`), adds to the notes how to
-install bpfrag with tagalong (where `packaging/release-files.md` has
-`<!-- tagalong -->`), and publishes the release after asking. It needs [gh](https://cli.github.com), signed in once
-with `gh auth login`. The key never goes into a workflow: whoever got into
-the GitHub account could use it there.
+`just release` runs [tagalong](https://github.com/shanefagan/tagalong) (0.8
+or newer) on the computer that has the signing key. The editor asks for the
+notes (`--notes FILE` takes them from a file), and it asks once whether to go
+on. Then it waits until CI passed for the commit, makes the signed tag with
+the notes as its message, pushes it, and waits for the draft. It checks every
+file in there against that record and the tag, replaces `SHA256SUMS` with a
+signed one (`SHA256SUMS.asc`), adds to the notes how to install bpfrag with
+tagalong (where `packaging/release-files.md` has `<!-- tagalong -->`), and
+publishes the release. If CI fails for the commit, nothing was pushed; if it
+was interrupted, the same command goes on. It needs
+[gh](https://cli.github.com), signed in once with `gh auth login`. The key
+never goes into a workflow: whoever got into the GitHub account could use it
+there.
 
 Nothing in a published release can be changed any more. A draft can still be
 deleted (`gh release delete v0.2.0`), since nobody has seen it.

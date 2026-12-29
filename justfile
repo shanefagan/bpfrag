@@ -222,7 +222,12 @@ bump new *note:
 check-tag tag:
     @test "{{ tag }}" = "v{{ version }}" || { echo "tag {{ tag }}, but Cargo.toml says {{ version }}: run 'just bump'"; exit 1; }
 
-# The last step of a release: sign what CI built for a tag, and publish it (needs tagalong 0.7.1, and gh signed in)
+# Your editor asks for the notes, or add --notes FILE. Needs tagalong 0.8, and gh, signed in once with: gh auth login
+# A whole release of the commit you are at: waits for CI, tags it, waits for the packages, signs and publishes them
+release tag *more: (check-tag tag)
+    tagalong release {{ tag }} --install-notes {{ more }}
+
+# Only its last step, for a tag that is pushed already
 sign tag *more:
     tagalong sign https://github.com/shanefagan/bpfrag {{ tag }} --install-notes {{ more }}
 
