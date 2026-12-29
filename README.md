@@ -275,10 +275,9 @@ Which file to download:
   `bpfrag-<version>-x86_64-linux.tar.gz`, then copy the files into
   place and run `sudo systemctl enable --now bpfrag` yourself
 
-The rest are for checking downloads (`SHA256SUMS`, and a signature for each
-file from the first release after 0.19.5 on), debugging
-(`-debuginfo`, `-debugsource`) and rebuilding (`.src.rpm`, the vendored
-crates); [packaging/release-files.md](packaging/release-files.md), which
+The rest are for checking downloads (`SHA256SUMS.asc`, the signed
+checksums), debugging (`-debuginfo`, `-debugsource`) and rebuilding
+(`.src.rpm`, the vendored crates); [packaging/release-files.md](packaging/release-files.md), which
 every release page repeats, says what each one is.
 
 The packages enable and start the service when first installed. It does

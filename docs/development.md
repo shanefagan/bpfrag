@@ -290,9 +290,10 @@ record of the commit and workflow that built it.
 
 `just sign` does the rest, on the computer that has the signing key. It
 runs [tagalong](https://github.com/shanefagan/tagalong), which waits for CI,
-checks every file in the draft against that record and the tag, puts a
-signature next to each (`.sig`, and `SHA256SUMS.asc`), and publishes the
-release after asking. It needs [gh](https://cli.github.com), signed in once
+checks every file in the draft against that record and the tag, replaces
+`SHA256SUMS` with a signed one (`SHA256SUMS.asc`), adds to the notes how to
+install bpfrag with tagalong (where `packaging/release-files.md` has
+`<!-- tagalong -->`), and publishes the release after asking. It needs [gh](https://cli.github.com), signed in once
 with `gh auth login`. The key never goes into a workflow: whoever got into
 the GitHub account could use it there.
 
