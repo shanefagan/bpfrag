@@ -13,7 +13,7 @@ pkgdesc="eBPF-driven, self-reverting network tuning for competitive gaming"
 url="https://github.com/shanefagan/bpfrag"
 arch=('x86_64' 'aarch64')
 license=('MIT' 'GPL-2.0-only')
-depends=('dbus' 'gcc-libs' 'glibc' 'libelf' 'zlib')
+depends=('dbus' 'glibc' 'libelf' 'libgcc' 'zlib')
 makedepends=('cargo' 'clang' 'git')
 optdepends=('bpftune: buffer/backlog auto-tuning; bpfrag yields those sysctls to it'
             'scx-scheds: sched_ext schedulers; no overlap with bpfrag')
